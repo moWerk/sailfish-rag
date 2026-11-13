@@ -167,6 +167,14 @@
         "confidence": "reported",
         "date": "2026-10-27",
         "source": "https://docs.kernel.org/devicetree/bindings/submitting-patches.html; https://docs.kernel.org/process/maintainer-soc.html"
+      },
+      {
+        "title": "Qualcomm OSI cluster idle states: the domain parameter must carry the CPU's mode",
+        "general": "In PSCI OS-initiated mode cpuidle-psci sends the domain idle state's arm,psci-suspend-param in place of the CPU state (psci_set_domain_state, then ds->state replaces states[idx]); it is not ORed. On Qualcomm the parameter is a composite: CPU mode in bits 0-3, cluster mode in bits 4-7, system mode in bits 8-11 (downstream lpm-levels qcom,psci-mode-shift 0/4/8), affinity level in bits 24-25, power-down in bit 30. So a cluster state must contain the CPU mode of the CPU state below it. If it names a CPU mode the SoC lacks, the firmware refuses every cluster entry and the CPU bounces straight back into idle. Check: /sys/kernel/debug/pm_genpd/power-domain-cpu-cluster*/idle_states (Rejected in the millions, Usage near 0 or underflowed to 2^64-1) and cpuN/cpuidle/stateM/{rejected,s2idle/usage}. Symptoms: s2idle never really freezes (CLOCK_BOOTTIME minus CLOCK_MONOTONIC grows only part of the suspend time), 'rcu_preempt kthread starved ... RCU_GP_WAIT_FQS' during s2idle, high sleep drain. Derive the values from the downstream lpm-levels DT, not from a sibling SoC. A dtb property can be tested without a kernel build: patch the 4-byte value in place in the dtb (walk the FDT structure block, rewrite the cell) and rebuild only the boot image.",
+        "instance": "SM6115 (sm6115.dtsi, 7.3): cluster PC 0x41000044 over CPU PC 0x40000003, GDHS 0x40000022 / 0x40000042. Pro1-X: ~44 M cluster rejections per boot, s2idle entries 3.8 M on cpu0, 50 % frozen, 6 RCU stalls in 45 min, ~9 %/h. Downstream bengal-pm.dtsi: CPU pc 3, cluster l2-gdhs 2 / l2-pc 4, system-pc 3. With 0x41000043 (agatti's value) and 0x41000023: 96 % frozen over 34 min, 0 stalls, 39 s2idle entries; GDHS used 3509x with 318 rejections in 2 min. Port patch 0045. Upstream prior art: Konrad Dybcio, June 2023, '[PATCH] arm64: dts: qcom: sm6115: Fix up cluster idle states' (Reported-by Stephan Gerhold): the same PC value, GDHS 0x40000023 (no affinity bit); not merged as of 7.3. Search lore for an existing fix before writing a new one.",
+        "confidence": "tested on the device (in-place dtb patch), counters before/after; drain figure still to be measured",
+        "date": "2026-10-31",
+        "source": "drivers/cpuidle/cpuidle-psci.c (7.3); android_kernel_fxtec_sm6115 arch/arm64/boot/dts/vendor/qcom/bengal-pm.dtsi; arch/arm64/boot/dts/qcom/agatti.dtsi; github.com/moWerk/sailfishos-pro1x-mainline notes/sleep.md; lkml.iu.edu/hypermail/linux/kernel/2306.1/06888.html"
       }
     ],
     "first_boot_and_known_bugs": [
@@ -193,7 +201,16 @@
         "confidence": "confirmed",
         "date": "2026-10-23",
         "source": "SailfishOS/mainline_porting.json dual_boot_nixos.bluetooth_repower; dmesg 2026-10-23 21:01; Pro1-X port repo port/notes/upstream.md"
+      },
+      {
+        "title": "clk_summary changes the clock counts it shows",
+        "general": "Reading /sys/kernel/debug/clk/clk_summary calls clk_pm_runtime_get_all, which runtime-resumes every clock provider with runtime PM. Their pm_clk resume prepares the clocks they consume, so prepare counts of 1-4 appear that are not there otherwise. To see whether a clock is really held, read /sys/kernel/debug/clk/<name>/clk_prepare_count.",
+        "instance": "Pro1-X SM6115: the LPASS macros' q6afe clocks (LPASS_HW_DCODEC etc.) looked held by audio; a clk-core debug log showed every prepare matched and the count 0 between bursts.",
+        "confidence": "confirmed",
+        "date": "2026-10-31",
+        "source": "github.com/moWerk/sailfishos-pro1x-mainline notes/sleep.md"
       }
-    ]
+    ],
+    "bt_le_off_in_arm64_defconfig": "arm64 defconfig (7.3, line ~184) has `# CONFIG_BT_LE is not set`: a fragment on top of defconfig must set CONFIG_BT_LE=y (and BT_LE_L2CAP_ECRED=y; BT_RFCOMM_TTY=y and UHID=y for BLE input), or there is no Bluetooth LE at all (no smartwatches, LE audio, BLE HID). Found missing on the Pro1-X SFOS kernel 2026-11-08 (/proc/config.gz); the Guix port fixed it in 9900070."
   }
 }

@@ -872,6 +872,29 @@
      "The OnePlus 6 community port is Halium-based (gitlab.com/ubports/porting/community-ports/android9/oneplus-6)."
     ],
     "topic": "qualcomm"
+   },
+   {
+    "url": "https://github.com/sailfishos-open/kernel-adaptation-simplified/pull/5",
+    "owner": "Michał Szczepaniak (Mister_Magister), submitted to the sailfishos-open organisation",
+    "licence": "not stated in the PR; the repository carries no LICENSE file as of 2026-11-10",
+    "covers": "Sailfish OS Mainline HADK (HADK-mainline.md, 946 lines, 2026-11-10, from the Moto X 2014 victara port, armv7hl, SFOS 5.2.0.22, kernel 7.3.3): five device repos (kernel-adaptation, droid-hal-img-boot, droid-firmware, droid-config, droid-hal-version) with mer-hybris templates as submodules, the Platform SDK and build_packages.sh from kernel-adaptation-simplified, hybris-initrd with LVM root and home, mic kickstart and a pack script producing a fastboot zip, USB networking through a configfs oneshot, then per-subsystem problems and fixes (USB cable detection, charging, LED, vibration, audio, display, firmware from a partition, Wi-Fi/BT, IIO sensors, power, encryption, storage) and a checklist.",
+    "strengths": "The first end-to-end SailfishOS-on-mainline packaging walkthrough in HADK shape; written by a long-time SFOS porter; the packaging chapters are exactly what the Pro1-X port still lacks.",
+    "lessons": [
+     "A native port keeps the droid-* repo names so the shared Sailfish templates and build_packages.sh work unchanged; native_build 1 and disable_tools 1 switch the hybris pieces off.",
+     "hybris-initrd needs nothing from Android: it mounts root and home from LVM, grows them on first boot, and the pack script builds the sailfish volume group into a sparse userdata image (reported, victara).",
+     "Sailfish's kmod has no zstd support: zstd-compressed modules never load; use xz (reported, Michał; not checked on the Pro1-X, whose config sets no module compression).",
+     "The SDK's gcc cannot load the kernel's gcc plugins (CONFIG_GCC_PLUGINS off), and on armv7 BTRFS, CRC_OPTIMIZATIONS and DM_INTEGRITY pull NEON code that does not build under scratchbox2 (reported).",
+     "usb-moded without an Android USB driver reads every extcon it finds; point it at the charger's extcon or (Pro1-X) give it a usb power supply.",
+     "mce's [BatteryUDevDeviceBlacklist] hides a power supply that keeps reporting charging; a defined group replaces the built-in list (reported).",
+     "ngfd's 17 effects in 16 ff-memless slots: victara raises FF_MEMLESS_EFFECTS to 64 in the kernel, the Pro1-X trims the list in userspace; both work.",
+     "On a command-mode panel the unlock UI drawn into fbdev never reaches the screen unless msm's fbdev emulation uses deferred I/O (reported, victara).",
+     "Mesa 25.1.x freedreno fence race crashes the browser; fixed upstream in 26.1 by b587181f (reported). lipstick screenshots with an alpha EGL config lose transparent pixels (reported, branch fix-mesa-screenshots).",
+     "kernel.sched_util_clamp_min_rt_default = 0 keeps RT daemons (dsme) from pinning schedutil at max (reported, about 6x less time at max).",
+     "32-bit 7.x kernels: an overflow in update_cfs_rq_load_avg (from 089d84203ad4) keeps idle cores at max frequency; r as u64 fixes it (reported).",
+     "Mask systemd-ask-password-console.path and .service so the home-encryption prompt does not wipe the boot logo; Sailfish's unlock agent does the real unlock (reported).",
+     "Partitions Sailfish does not use (system, cache) can join the sailfish volume group as extra PVs; the initrd gives the free space to home (reported)."
+    ],
+    "relation_to_this_corpus": "Reviewed 2026-11-10 by the memeline session (reports/hadk-mainline-gap-map-2026-11-10.md in ~/memeline): the Pro1-X confirms chapters 5, 12 and 13, cannot judge the packaging chapters 6 to 11, and answers the guide's three open items (QRTR modem, camera, Venus video). Thirteen draft commits with Pro1-X entries in the guide's own format were staged for moWerk's read-back; nothing posted."
    }
   ],
   "common_structure": [

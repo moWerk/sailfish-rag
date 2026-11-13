@@ -1,6 +1,6 @@
 {
   "firmware_remoteproc": {
-    "note": "Firmware files for a mainline Qualcomm phone and the remoteprocs (modem, ADSP, CDSP) with their userspace helpers (rmtfs, tqftpserv, qrtr). Instance: F(x)tec Pro1-X (SM6115), firmware taken from the NixOS port of the same phone (device-signed blobs under qcom/sm6115/Fxtec/QX1050) plus linux-firmware's Venus image. State as of 2026-10-27: modem, ADSP and CDSP boot on every SailfishOS boot with rmtfs read-only and tqftpserv; firmware still comes from the NixOS package, and the licence for a published firmware RPM is an open question.",
+    "note": "Firmware files for a mainline Qualcomm phone and the remoteprocs (modem, ADSP, CDSP) with their userspace helpers (rmtfs, tqftpserv, qrtr). Instance: F(x)tec Pro1-X (SM6115), firmware taken from the NixOS port of the same phone (device-signed blobs under qcom/sm6115/Fxtec/QX1050) plus linux-firmware's Venus image. State as of 2026-10-27: modem, ADSP and CDSP boot on every SailfishOS boot with rmtfs read-only and tqftpserv; firmware still comes from the NixOS package, and the licence for a published firmware RPM is an open question. 2026-11-11: the fingerprint stack (QSEECOM TEE driver, supplicant, stock TA, daemon) works from the stock UI; see the QSEE entries.",
     "firmware_files": [
       {
         "title": "Ship the firmware subset the working reference OS actually loads",
@@ -107,6 +107,46 @@
         "confidence": "confirmed crash; fix confirmed on the J606L, pending here",
         "date": "2026-10-30",
         "source": "github.com/haltia-de/device-lenovo-tb-j606l issue #23, commit 9838554; github.com/moWerk/sailfishos-pro1x-mainline"
+      },
+      {
+        "title": "RPM master stats on an SMD-RPM SoC: who never votes for XO shutdown",
+        "general": "On SMD-RPM SoCs (SM6115/bengal, QCM2290, msm8937 class, also SW5100 class) the mainline driver rpm_master_stats (CONFIG_QCOM_RPM_MASTER_STATS, compatible qcom,rpm-master-stats) reads one record per RPM master from msg RAM and shows it under debugfs qcom_rpm_master_stats/<MASTER>: shutdown count, XO shutdown count and duration, active cores bitmask. The DT node takes the per-master slices as children of rpm_msg_ram (ranges + sram@offset) and lists them with qcom,master-names. Bengal layout from the downstream bengal-pm.dtsi: base 0x45f0150, one 0x1000 slice per master (APSS, MPSS, ADSP, CDSP, TZ), 0x50 bytes read. Use the driver, never a raw /dev/mem read of RPM msg RAM (that reset a SW5100 watch). A master with Shutdown count 0 and active cores 0x1 after suspends is the one keeping the RPM out of vlow/vmin.",
+        "instance": "Pro1-X SM6115 mainline 7.3, 2026-10-30, after 33 s2idle suspends: MPSS 6710 shutdowns / 6678 XO shutdowns, CDSP 127 / 121, APSS 0 / 0 (active cores 0x1), ADSP 0 / 0 (active cores 0x1), TZ 0. qcom_stats vlow/vmin still 0. Same time: cpuidle cpu-sleep-0-0 usage 27939 rejected 926402, cpu-sleep-1-0 usage 4921 rejected 1058854; pm_genpd cluster S1 rejected 26 million per cluster (usage counter wrapped). Reading: the APSS never reports itself asleep to the RPM (no MPM in sm6115.dtsi, whose power-off notifies the RPM; PSCI also rejects most CPU and cluster power-down requests), and the ADSP never sleeps (the sensor PD with a pedometer client is a suspect, not yet tested).",
+        "confidence": "confirmed counts; the reading of APSS and ADSP is inferred",
+        "date": "2026-10-30",
+        "source": "github.com/moWerk/sailfishos-pro1x-mainline kernel w-73 b0d76ae71 (DT node), notes/sleep.md"
+      },
+      {
+        "title": "MPM as the CPU clusters' power-domain parent needs the vMPM wakeup timer",
+        "general": "On SMD-RPM SoCs the MPM (qcom,mpm) can be the parent power domain of the CPU cluster domains (cluster_pd { power-domains = <&mpm>; }): when the last cluster goes down, mpm_pd_power_off() hands the vMPM to the RPM through the APCS mailbox. The vMPM starts with TIMER0/TIMER1 (next wakeup, arch-timer count), and mainline never writes them (as of 7.3), so in that state a CPU timer can go unserved until some MPM pin fires. Upstream's 'Register MPM under CPU cluster power domain' series (2026-07) added the timer in v1 (dev_pm_genpd_get_next_hrtimer -> delta -> arch timer cycles -> TIMER0/1), but review found overflow and ordering problems, v3 dropped it, and agatti's DT lost the MPM power domain. Without the timer, keep the MPM out of the cluster domain hierarchy. Symptoms to look for: 'rcu_preempt kthread starved ... RCU_GP_WAIT_FQS' during s2idle, the printk clock running inside suspend spans, a phone that does not wake.",
+        "instance": "Pro1-X SM6115 7.3, kernel i with the MPM under cluster_0/1_pd and tlmm wakeup-parent: one night 36 RCU stalls (18 GP kthread starved 5252 jiffies) in 287 suspends against 1 in 53 without the MPM; a third of the suspend time with the clock running; ~200 mA average against ~100 mA; vlow/vmin still 0; once no wake after a 45 min sleep (needed the power key). Reverted for kernel m (w-73, 2026-10-31): the symptoms stayed (45 min: 6 stalls, 50 % frozen). Their cause was the cluster PSCI parameter (kernel.json, device_tree, 'Qualcomm OSI cluster idle states'), which the MPM did not change.",
+        "confidence": "the missing timer write and the upstream history confirmed from code and list; the revert showed the RCU stalls and the drain were NOT caused by it (a PSCI parameter was); whether the MPM without the timer does harm once the cluster states work is untested",
+        "date": "2026-10-31",
+        "source": "drivers/irqchip/irq-qcom-mpm.c (7.3); github.com/qualcomm-linux/kernel issue 1371; lore 'Register MPM under CPU cluster power domain' (2026-07); github.com/moWerk/sailfishos-pro1x-mainline notes/sleep.md"
+      },
+      {
+        "title": "In MPM system sleep the modem cannot wake the phone",
+        "general": "With a system-level idle state under the MPM the GIC is off and only MPM-routed interrupts wake the CPUs. The modem's glink and SMP2P interrupts have no MPM pin, so an incoming call or SMS waits for the next timer wakeup. Route the SPMI arbiter through its MPM pin (power key, RTC, Type-C), and test calls and SMS before shipping a system domain.",
+        "instance": "Pro1-X SM6115, kernel q (0050/0051): SMS ~1 min, call 20-25 s late, wake IRQ log showed only the pm8xxx RTC alarm. Touch, hall, power key instant. Downstream's mechanism not found; the system domain stays out of the daily kernel.",
+        "confidence": "confirmed (bench test with a second phone)",
+        "date": "2026-10-31",
+        "source": "github.com/moWerk/sailfishos-pro1x-mainline notes/sleep.md"
+      },
+      {
+        "title": "The ADSP that blocks XO shutdown may never even request sleep",
+        "general": "RPM master stats show per master 'Last bringup req'. An entry of 0 with shutdown count 0 means the subsystem never asked the RPM to sleep at all, so the cause is inside it (a running use case or always-on service), not a refused vote from the HLOS side. Bisect by boot, not by stopping daemons: a DSP process started once (e.g. the sensor PD via fastrpc) stays alive after its HLOS client exits.",
+        "instance": "Pro1-X SM6115 7.3: ADSP bringup req 0, shutdown count 0, active cores 0x1 from boot on, across nights. 2026-11-01, fresh boots 3-4 min up: also 0 with the sensor stack never started (no /dev/fastrpc-adsp holder) and with apr blocked (no q6 audio/voice, macros/LPI/SoundWire unbound); CDSP 97 shutdowns meanwhile. HLOS side clean: all LPASS/q6afe vote clocks at 0, lpi_cx/lpi_mx off, all q6v5 handovers fired, master-stats layout as downstream bengal-pm.dtsi.",
+        "confidence": "confirmed for the reading; the cause is open",
+        "date": "2026-11-01",
+        "source": "github.com/moWerk/sailfishos-pro1x-mainline notes/sleep.md"
+      },
+      {
+        "title": "WCN3990-family WLAN firmware assert wal_css_handle_sleep_failure: a reconnect racing suspend into WoW, triggered by the AP timing the sleeping station out",
+        "general": "On ath10k_snoc (WLAN firmware inside the modem), the assert 'wal_css_sm.c:wal_css_handle_sleep_failure' takes the whole modem down (subsystem restart). Its trigger on mainline: in WoW the AP sends a deauth with Reason 7 (CLASS3_FRAME_FROM_NONASSOC_STA), meaning the AP had already forgotten the station; the host resumes, suspends again within milliseconds, mac80211 authenticates during the freeze ('authenticated', no 'associate with'), mac80211's quiesce then aborts the half-done connection and ath10k enables WoW, and the firmware asserts in its sleep state machine a few hundred ms later. Why the AP forgets the station: ath10k disables the firmware's STA keepalive on purpose (ath10k_mac_vif_disable_keepalive, because some firmware ignores 'enabled'), and in WoW mac80211's own connection monitoring does not run, so a long suspend sends nothing the AP counts as activity. Read the kernel log around each modem 'fatal error received' for the PDM 'wlan_process' line and the wlan0 lines just before it; count Reason 7 deauths per hour on battery as the trigger rate. Fix that worked: keep the system awake after a firmware WoW wake (pm_wakeup_dev_event on the ath10k device in ath10k_wmi_event_wow_wakeup_host) long enough for wpa_supplicant's reconnect; after a deauth or disassoc it retries only after its 5-10 s BSSID ignore-list delay, so a 2 s hold leaves races exactly at hold expiry and 12 s closes them. Also: ath10k never reports a WoW beacon miss (WOW_REASON_AP_ASSOC_LOST) to mac80211, which can loop wakes every 2-4 s; calling ath10k_mac_handle_beacon_miss for that vdev in ath10k_wow_op_resume hands it to mac80211's probe.",
+        "instance": "Pro1-X SM6115, mainline 7.3, SailfishOS 5.2, no SIM, one AP. Stock night 2026-11-02/03, 7 h: 5 asserts, 34 deauths (30 Reason 7), all 34 raced suspend. Test modules 2026-11-03 (race = suspend entry between a deauth and the next 'associated'): firmware NULL-frame keepalive 60 s in WoW, 3 h: 15 deauths, 1 assert (keepalive does not stop the drops). 2 s hold, 6 h: 5 of 16 raced, every race at 2.02 s, 0 asserts; one run had 38 AP_ASSOC_LOST loop wakes at about 120 mA. 12 s hold after deauth/disassoc, 13 h on one boot: 76 Reason 7 deauths, 0 raced, 0 asserts, reconnect median 0.25 s, max 10.24 s, 32.3 / 35.9 mA. EAPOL/GTK WoW wake events fired 3 times in 19 h, no group rekey logged: missed rekeys not shown to cause the drops. The commits as written (release at STA authorized, core and snoc from one build), 2026-11-05/06 on one boot, 2 h + 4 h + 6 h on battery: 75 deauths, 0 raced, 0 asserts, 35.4 / 35.6 / 34.8 mA, reconnect median 0.28 s, wifi wakeup source longest hold 10.4 s (= the slowest reconnect), 312 s held in 13 h.",
+        "confidence": "assert sequence 5/5 on stock; the hold removed races and asserts over 13 h, then 12 h with the final commits, on one device and one AP (A/B across nights, not interleaved); firmware-internal mechanism unknown; the AP's reason for dropping the station unknown",
+        "date": "2026-11-06",
+        "source": "github.com/moWerk/sailfishos-pro1x-mainline commits 88eb837, 4c206cb, e604574, notes/modem-recovery-crash.md"
       }
     ],
     "rtc": [
@@ -117,6 +157,72 @@
         "confidence": "confirmed",
         "date": "2026-10-28",
         "source": "github.com/moWerk/sailfishos-pro1x-mainline (port commits c7f24d6, a24b9e4; kernel patches 0017-0020)"
+      }
+    ],
+    "qsee_trusted_apps": [
+      {
+        "title": "Look a QSEE app up by the name in its metadata, not its file name",
+        "general": "A QSEE trusted app carries a metadata string (f=...;n=<name>;p=<privileges>;u=<uuid>) in its .mbn/.bNN segments. APP_LOOKUP matches n=, not the firmware file name. A failed lookup by file name says nothing about whether the app is alive. Vendor stacks never look their own TA up by name: they keep the app id the load returned.",
+        "instance": "Pro1-X: mafp.mbn has n=fingerprint. Lookup 'fingerprint' -> app id 3 after the load, 'mafp' -> -2. The Guix port had read the -2 as 'mafp dies at start-up'. mafp is Qualcomm's smplap32 sample template: same flags, same UUID, privileges minus 0x12d.",
+        "confidence": "confirmed",
+        "date": "2026-11-09",
+        "source": "session log 2026-11-09 (pro1x#2, kernel kfp = w-73 fp-qseecom); MicroArray libfprint-x64.so and mafp.mbn from stock 2.1.7"
+      },
+      {
+        "title": "A TA's first command may have to be its init: anything else can kill the instance",
+        "general": "Replay the vendor library's call order from the first command on. A TA that dereferences state its init builds can fault on any other first command; TZ then refuses every later command to that instance with an SCM error until the app is reloaded. Read the order off the library (e.g. bio_init -> ma_tac_init -> get_chipid) instead of probing commands one by one.",
+        "instance": "Pro1-X mafp under Wrobel's QSEECOM TEE driver: fresh load + 0xEF first -> 'scm call failed with error -22', and 0xC8 then fails as well; fresh load + 0xC8 first -> 0xC8, 0xEF, 0xC9 all ret 0. Every earlier attempt (Guix port, 11-06..11-07) had started with 0xEF.",
+        "confidence": "confirmed (reproduced both ways on one boot)",
+        "date": "2026-11-09",
+        "source": "session log 2026-11-09 (pro1x#2, kernel kfp = w-73 fp-qseecom); MicroArray libfprint-x64.so and mafp.mbn from stock 2.1.7"
+      },
+      {
+        "title": "Some TAs answer in place: pass one buffer, or copy the request back",
+        "general": "Check how the vendor library calls QSEECom_send_cmd: when it passes the same buffer as request and response, the TA writes its reply into the request area. A mainline/TEE driver that bounces request and response into separate halves and copies only the response back loses every reply (all zeros, ret 0).",
+        "instance": "Pro1-X: libfprint-x64.so ma_tac_invoke_command = QSEECom_send_cmd(h, sbuf, 0x20000, sbuf, 0x20000), reply read from sbuf+8. With a one-line copy-back in Wrobel's driver (memcpy(req, b, req_size) after the send) 0xC9 returns the TA git tag and 0xEF the chip id 0x24.",
+        "confidence": "confirmed",
+        "date": "2026-11-09",
+        "source": "session log 2026-11-09 (pro1x#2, kernel kfp = w-73 fp-qseecom); MicroArray libfprint-x64.so and mafp.mbn from stock 2.1.7"
+      },
+      {
+        "title": "The Pro1-X fingerprint sensor works through the stock TA on mainline",
+        "general": "A TZ-owned SPI fingerprint sensor needs no Linux SPI driver: power its supply GPIO, load the stock TA through a QSEECOM TEE driver with a listener supplicant, replay the vendor library's sequence (keys from keymaster if the init takes them), and the TA reads the sensor itself.",
+        "instance": "Pro1-X SM6115, SailfishOS on kernel 7.3: tlmm 108 high (gpiochip2 is the TLMM here), qsee-supplicant (listeners 10, 28672), mafp.mbn alone in /lib/firmware (with the .mdt present the driver wants a missing .b07). keymaster64 cmd 0x205 type 2 -> auth token key (152 B) -> mafp 0xC8 [0x4005][len][key] -> 0xEF chip id 0x24 (valid MicroArray id) -> 0xC9 with the chip-0x24 g_config defaults -> 0xD4 get_energy [0,-1,2027,2028]. No enroll or match yet; IRQ on gpio 97 untested. Then 0xCA set_active_group (g_config with path /data/system/users/0/fpdata at +0x3c, gid at +0xbc) ret 0: the TA created fpdata/auth-id-0 through qsee-supplicant's FS listener.",
+        "confidence": "confirmed up to set_active_group (listener storage works)",
+        "date": "2026-11-09",
+        "source": "session log 2026-11-09 (pro1x#2, kernel kfp = w-73 fp-qseecom); MicroArray libfprint-x64.so and mafp.mbn from stock 2.1.7"
+      },
+      {
+        "title": "A QSEECOM listener loop must bound failures, not served requests",
+        "general": "A TA that reads its secure storage through a listener needs one request per chunk: a template store of a few files at 20 KB per FS read runs into hundreds of served requests for one command. A loop that gives up after N rounds regardless of outcome fails a working TA, and the TA then errors out parked; count consecutive requests the supplicant did not serve instead, and always answer TZ before giving up.",
+        "instance": "Pro1-X mafp set_active_group with five 968704-byte slot files: 49 FS reads per slot (qsee-supplicant read response carries 20000 bytes) exceeded the driver's cap of 256 served rounds ('listener 10 will not settle, failing it', -ELOOP); with zero or one slot the same command had passed about twenty times. Fixed with a cap of 16 consecutive unserved rounds (w-73 c745dd5f3); with it the command ran clean with five slots.",
+        "confidence": "confirmed (the hang reproduced three times with five slots, zero times after the fix)",
+        "date": "2026-11-11",
+        "source": "session log 2026-11-11 (pro1x#2, kernel kfp2 = w-73 fp-qseecom-v2; port packages/sailfish-fpd-mafp, kernel/patches-fp; memeline report pro1x-fingerprint-hang-rootcause-2026-11-11)"
+      },
+      {
+        "title": "Mainline tzmem passes a positive SHM bridge firmware status through ERR_PTR()",
+        "general": "qcom_scm_shm_bridge_create() returns 'ret ?: res.result[0]', the firmware's own status when the SMC succeeded. qcom_tzmem_shm_bridge_create() (documented as returning < 0) hands it up unchanged, qcom_tzmem_pool_new() wraps it in ERR_PTR(), IS_ERR() does not recognise a small positive value, and the first qcom_tzmem_alloc() on the 'pool' dereferences the integer. Any out-of-tree TEE driver creating a tzmem pool per command meets it as soon as TZ refuses one bridge. Fix at the tzmem helper: map a firmware status to -EIO (Fixes: f86c61498a57).",
+        "instance": "Pro1-X, kernel 7.3: after a forced listener failure TZ answered the next bridge creation with status 30 -> 'SHM Bridge failed: ret 30', then 'NULL pointer dereference at virtual address 000000000000001e' in qcom_tzmem_alloc+0x74 from qseecom_tee_invoke_func; x19 = 0x1e. Three hard hangs on 2026-11-09, one kernel bug plus the listener cap above. Patch w-73 90af4fb7f, upstream candidate.",
+        "confidence": "confirmed (register dump matches the error value; no hang since the fix)",
+        "date": "2026-11-11",
+        "source": "session log 2026-11-11 (pro1x#2, kernel kfp2 = w-73 fp-qseecom-v2; port packages/sailfish-fpd-mafp, kernel/patches-fp; memeline report pro1x-fingerprint-hang-rootcause-2026-11-11)"
+      },
+      {
+        "title": "Mark an in-place request INOUT instead of patching the driver to always copy back",
+        "general": "When a TA answers over its request, let the client say so through the TEE parameter type: a MEMREF_INOUT request means 'copy the staged request back after the send'. INPUT requests stay untouched, so the change is explainable to the driver author and costs nothing for TAs that answer in the response buffer.",
+        "instance": "Pro1-X: w-73 fac04b142 replaces the unconditional test memcpy of 2026-11-09; mafp-init and the daemon pass the request as INOUT. qseecom_tee_memref() already accepted INOUT for either parameter.",
+        "confidence": "confirmed",
+        "date": "2026-11-11",
+        "source": "session log 2026-11-11 (pro1x#2, kernel kfp2 = w-73 fp-qseecom-v2; port packages/sailfish-fpd-mafp, kernel/patches-fp; memeline report pro1x-fingerprint-hang-rootcause-2026-11-11)"
+      },
+      {
+        "title": "A TZ-owned fingerprint sensor on mainline, end to end",
+        "general": "Stack that worked: out-of-tree QSEECOM TEE driver + listener supplicant (FS, GPFS) + per-TA loader unit + the stock TA + a daemon that replays the vendor HAL's sequences (power GPIO, keymaster key, init, chip id, config, active group; enroll = touch poll, sample, lift; verify = capture then match) behind the OS's fingerprint D-Bus API. Polling the TA's detect_touch every 30 ms is enough for enrolment and lock screen unlock; the sensor interrupt can come later. Templates live in the supplicant's state directory, root only; back them up before kernel experiments.",
+        "instance": "Pro1-X SailfishOS 5.2.0.22, kernel kfp2 (7.3 + fp series): sailfish-fpd-mafp (D-Bus side after sailfish-fpd-community, GPL-3) + qsee-supplicant RPM + qsee-app-loader@mafp. 2026-11-11: the author enrolled a finger from the stock Settings page (15 touches, one rejected with the TA code -2988) and unlocked the phone on the lock screen after a sleep; Identify also matched the finger enrolled by hand two days earlier. First-test match rate about one touch in three (status 0, fid 0 on the misses); the earlier 'verify never matched' was tests against empty slots and a pre-enrolment Identify.",
+        "confidence": "confirmed (device, author's finger)",
+        "date": "2026-11-11",
+        "source": "session log 2026-11-11 (pro1x#2, kernel kfp2 = w-73 fp-qseecom-v2; port packages/sailfish-fpd-mafp, kernel/patches-fp; memeline report pro1x-fingerprint-hang-rootcause-2026-11-11)"
       }
     ]
   }

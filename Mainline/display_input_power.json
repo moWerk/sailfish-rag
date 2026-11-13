@@ -73,6 +73,14 @@
         "confidence": "inferred",
         "date": "2026-10-30",
         "source": "port kernel/patches-7.3/0030"
+      },
+      {
+        "title": "A panel enable GPIO left as a bare pinctrl state stays on through sleep",
+        "general": "Vendor DSI panels often carry qcom,platform-en-gpio (dsi_panel.c: driven high after all panel rails and before reset, low first at power off), typically gating the panel's DC-DC. Mainline panel drivers have no such property; if the board DT only lists the pin in a pinctrl state and the panel supplies are dummy fixed regulators, nothing switches it and it stays at the bootloader's level with the screen off. Make it the gpio of the fixed regulator the driver enables last and disables first (enable-active-high, regulator-boot-on to keep the splash, pinctrl moved to the regulator). Check every 'out high' GPIO in /sys/kernel/debug/gpio with the screen off against the vendor DT.",
+        "instance": "Pro1-X (SM6115, BOE bf060y8m-aj0): TLMM 65 as disp_vci_supply enable, patch 0053: s2idle 72.9-79 mA -> 49.4 mA by the QG FIFO; first confirmed by holding the line low via the GPIO v2 uAPI (48.5 mA).",
+        "confidence": "confirmed",
+        "date": "2026-11-01",
+        "source": "github.com/moWerk/sailfishos-pro1x-mainline (port commits 7c13939, b839a67; kernel patch 0053)"
       }
     ],
     "input": [
@@ -115,6 +123,14 @@
         "confidence": "confirmed",
         "date": "2026-10-30",
         "source": "port kernel/patches-7.3/0028"
+      },
+      {
+        "title": "Landscape while a slide keyboard is open: a lipstick orientation lock helper",
+        "general": "A slide keyboard needs a small helper to keep landscape while it is open: SailfishOS rotates by the accelerometer only. Watch SW_KEYPAD_SLIDE (EV_SW 0x0a) on the input device that carries it (read the start state with EVIOCGSW), and on open save dconf /lipstick/orientationLock (the Settings > Display value) and write 'landscape'; on close restore the saved value, keeping it in a file so a reboot with the keyboard open still restores it, and leave a lock the user set alone. Check the switch polarity on the device first: it may read the opposite of the kernel's 'set = slide out' when the device tree was arranged for mce. Prior art: Adam Pigg's harbour-taskswitcher (MIT, also Alt+Tab app switching, keys and slide from two configurable input devices) and Kimmo Lindholm's tohkbd2.",
+        "instance": "Pro1-X (SM6115) 2026-11-11: keys on 'Pro1X keyboard', slide on gpio-keys, switch reads 0 when open; port commit 469282f (qx1050-slide-orientation user service); author confirmed the lock and its direction.",
+        "confidence": "confirmed",
+        "date": "2026-11-11",
+        "source": "device test; github.com/piggz/harbour-taskswitcher daemon/src/worker.cpp, eventhandler.cpp"
       }
     ],
     "haptics": [
@@ -135,6 +151,38 @@
         "confidence": "confirmed",
         "date": "2026-10-26",
         "source": "port log 2026-10-23 13:16, 16:05; Pro1-X port repo port/kernel/HANDOVER.md"
+      },
+      {
+        "title": "Userspace sleep timers stop in s2idle: hold tests by monotonic time run long",
+        "general": "Python time.sleep and most userspace sleeps run on CLOCK_MONOTONIC, which does not advance in system sleep. A helper that holds a GPIO or a setting for N seconds while the device suspends between short wakeups holds it for N seconds of awake time, i.e. far past the test window. Use CLOCK_BOOTTIME (timerfd) or an explicit restore step.",
+        "instance": "Pro1-X 2026-11-01: a 290 s GPIO 65 hold lasted ~22 min across three sleep windows, invalidating two of them.",
+        "confidence": "confirmed",
+        "date": "2026-11-01",
+        "source": "session measurement"
+      },
+      {
+        "title": "vmin needs every sleep-set XO holder gone, and a system-level idle state",
+        "general": "On SMD-RPM SoCs the SoC reaches XO shutdown/vmin only when the APSS makes an RPM-notified system-level sleep (PSCI system idle state under the MPM) AND nothing holds the sleep-set XO clock (bi_tcxo, not bi_tcxo_ao) prepared. Snapshot clk prepare counts in a noirq suspend callback (pure counter reads; skip the NULL clks of_clk_get_from_provider returns for unpopulated indices) and walk parents to the XO. Typical holders: driver refcount leaks and pm_clk users (pm_clk prepares at add time and keeps it). Without the system-level state the sleep set is never applied, so XO fixes show no current change.",
+        "instance": "Pro1-X SM6115, mainline 7.3, 2026-11-02: holders were the UFS clocks via gpll0 (refcount leak) and disp_cc_mdss_ahb_clk (DSI PHY pm_clk). Fixed: RPM vmin 84-85 % of windows, 37.5-45 mA vs 45-60; without the dispcc fix vmin 0, 74.9 mA.",
+        "confidence": "confirmed",
+        "date": "2026-11-02",
+        "source": "Pro1-X port repo port/notes/sleep.md (2026-11-02), port/kernel/HANDOVER.md rows 0055-0057"
+      },
+      {
+        "title": "ufs-qcom lane clock helpers leaked every UFS clock until 7.4",
+        "general": "In ufs-qcom up to 7.3 ufs_qcom_enable/disable_lane_clks() bulk-enabled all host clocks; unbalanced by the core's gating, counts climb per runtime resume and the UFS clocks (and their PLL/XO) never stop. Fixed upstream in f07317a8d57f (7.4 merge window); backport it. Do not 'fix' it with a guard alone: the bulk disable then pulls core clocks.",
+        "instance": "Pro1-X 2026-11-02: prepare count 125->132 in 40 s, >130 after 15 min; after the backport 0 when idle.",
+        "confidence": "confirmed",
+        "date": "2026-11-02",
+        "source": "Pro1-X port repo port/notes/sleep.md (2026-11-02), port/kernel/HANDOVER.md rows 0055-0057"
+      },
+      {
+        "title": "UFS PHY loses state in a system-level sleep: hibern8 exit fails, then an SError",
+        "general": "Once UFS clocks really gate and the SoC power-collapses (system idle state), a qcom UFS PHY without retention fails the UIC 0x18 hibern8 exit at resume; ufshcd_err_handler then touches the powered-down host and raises an asynchronous SError (panic). Fix as upstream did for SM8550/Milos: no_phy_retention (spm_lvl 5). Test quickly via /sys/.../ufshc/spm_lvl.",
+        "instance": "Pro1-X 2026-11-02: crashed at the first or second system-domain suspend with spm_lvl 3; with 5, 13+ clean suspends.",
+        "confidence": "confirmed",
+        "date": "2026-11-02",
+        "source": "Pro1-X port repo port/notes/sleep.md (2026-11-02), port/kernel/HANDOVER.md rows 0055-0057"
       }
     ],
     "usb": [
@@ -153,6 +201,14 @@
         "confidence": "inferred",
         "date": "2026-10-23",
         "source": "port log 2026-10-23 21:35-21:36"
+      },
+      {
+        "title": "DWC3 forbids runtime PM until userspace allows it: unplugged USB keeps its PHYs powered",
+        "general": "The DWC3 core calls pm_runtime_forbid() at probe, so power/control of the dwc3 device reads 'on' and the controller never runtime-suspends; Android's init writes 'auto', a non-Android userspace usually does nothing. Unplugged, the controller then stays active and its PHY supplies stay on, also through system sleep. Set power/control=auto from a udev rule at ACTION==\"bind\" (probe resets it, so 'add' is too early). Check regulator_summary unplugged: the PHY rails should drop out.",
+        "instance": "Pro1-X SM6115 mainline 7.3 SFOS, 2026-11-02: L4/L12/L15 (QMP + QUSB2 PHY rails) on while unplugged; with auto they go off, clean system sleeps 29-32 mA instead of 40-42 on the vmin kernel, gadget mode returns on replug. Rule: droid-config-qx1050 70-qx1050-usb-runtime-pm.rules. Correction same day: after a reboot the rule applied but dwc3 still stayed active unplugged (another runtime-PM reference held; neither an on/auto toggle nor unbinding the UDC helped). The rule is necessary, not sufficient; holder not found yet.",
+        "confidence": "partial",
+        "date": "2026-11-02",
+        "source": "Pro1-X port repo port/notes/sleep.md (2026-11-02, night), commit 5513ee6"
       }
     ],
     "battery_charger": [
@@ -163,6 +219,14 @@
         "confidence": "confirmed",
         "date": "2026-10-28",
         "source": "github.com/moWerk/sailfishos-pro1x-mainline (port commits c7f24d6, a24b9e4; kernel patches 0017-0020)"
+      },
+      {
+        "title": "The PMIC QG samples in sleep: a sleep-current meter without hardware",
+        "general": "Qualcomm's QG fuel gauge (PMI632, PM6150 and relatives) keeps its S2 sampling running while the SoC sleeps and fills the FIFO (V/I at +0x90/+0xA0, count in STATUS3 +0x0A) and the real-time accumulator (+0x88/+0x8B, count +0x8E). Clear it at PM_SUSPEND_PREPARE with the downstream master hold/clear (DATA_CTL1 +0x41 bit 0: 0 then 1, then 0), read it under hold at PM_POST_SUSPEND: the mean battery current of each sleep, 152.588 uA per LSB on the 5 A ADC. Awake on USB the FIFO stayed empty. A 4 min window already gives a usable mA figure; read named registers only (a full regmap dump crashed the SoC).",
+        "instance": "Pro1-X SM6115 mainline 7.3, S2 config 0x3f/0x1e (8 entries x 256 samples x 300 ms): s2idle baseline 79 mA, spread about +-2 mA between windows. Tool: port tools/qgsleep.",
+        "confidence": "confirmed",
+        "date": "2026-11-01",
+        "source": "github.com/moWerk/sailfishos-pro1x-mainline tools/qgsleep, notes/sleep.md"
       }
     ]
   }

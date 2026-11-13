@@ -139,10 +139,10 @@
    {
     "title": "Native SailfishOS adaptation layout: droid-config, droid-hal-version, kernel-adaptation",
     "general": "A native SailfishOS port mirrors the hybris layout: droid-config-<dev> (droid-configs.inc with native_build 1 and community_adaptation 1, delete_file.list removing the hybris init pieces, patterns, sparse files), droid-hal-version-<dev> (generates hw-release), kernel-adaptation-<dev>, a firmware RPM, the qrtr trio, and a CI repo with a hand-maintained kickstart for mic that produces a rootfs tarball and a flash script. The template is sailfish-on-dontbeevil/droid-config-pinephone plus piggz/droid-hal-configs branch native.",
-    "instance": "Recommended layout for qx1050, 2026-10-23; OBS project nemo:devel:hw:fxtec:qx1050 exists but is empty; piggz's halium-qx1050 (Halium 4.19) is a parallel hybris port of the same device.",
+    "instance": "Recommended layout for qx1050, 2026-10-23; OBS project nemo:devel:hw:fxtec:qx1050 exists but is empty; piggz's halium-qx1050 (Halium 4.19) is a parallel hybris port of the same device. 2026-11-10: Mister_Magister's HADK-mainline (sailfishos-open/kernel-adaptation-simplified PR #5, from the Moto X 2014) documents this layout end to end with build_packages.sh from kernel-adaptation-simplified and hybris-initrd for LVM; the Pro1-X is the candidate second device for it (not done; erases userdata).",
     "confidence": "confirmed",
     "date": "2026-10-23",
-    "source": "SailfishOS/mainline_porting.json method.template_port; Pro1-X port repo port/notes/research/research-packaging.md"
+    "source": "SailfishOS/mainline_porting.json method.template_port; Pro1-X port repo port/notes/research/research-packaging.md; github.com/sailfishos-open/kernel-adaptation-simplified/pull/5"
    },
    {
     "title": "hw-release and the ssu board mapping are generated, never shipped as sparse files",

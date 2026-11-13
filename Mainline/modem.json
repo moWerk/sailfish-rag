@@ -97,6 +97,46 @@
         "confidence": "confirmed for the responses; why XTRA is rejected is open",
         "date": "2026-10-30",
         "source": "github.com/moWerk/sailfishos-pro1x-mainline scripts/qmi-loc-assist.py, scripts/qmi-loc-coldstart.py, notes/gnss.md"
+      },
+      {
+        "title": "Serving MCFG selects a VoLTE carrier profile: incoming calls fail without IMS",
+        "general": "Once the modem gets its MCFG files it auto-selects the SIM's carrier software profile (QMI PDC lists them; e.g. Germany-VoLTE-Vodafone, Status Active). Such a profile sets voice domain preference ps-preferred, so the network routes mobile-terminated calls to VoLTE. Without an IMS stack (QMI IMSA registration status: InvalidOperation) the caller hears 'not available'; an outgoing call falls back to CSFB and registers the phone for circuit-switched voice, after which incoming calls work for a while, which hides the bug in tests that always start with an outgoing call. Fix without IMS: NAS SET SYSTEM SELECTION PREFERENCE (0x33) TLV 0x23 voice domain = cs-preferred (2), at every modem start; qmicli 1.34 cannot set it, a raw QMI client over QRTR can. Flight mode on/off alone does not help, the re-attach keeps the preference.",
+        "instance": "Pro1-X SM6115 mainline SFOS, 2026-10-30: after the MCFG fix incoming calls failed awake and suspended; with cs-preferred both rang (suspended about 5-10 s later), tested after flight mode on/off without an outgoing call first.",
+        "confidence": "confirmed",
+        "date": "2026-10-30",
+        "source": "github.com/moWerk/sailfishos-pro1x-mainline commit 3c50165 (qx1050-voice-domain.py, qx1050-modem-prep.sh)"
+      },
+      {
+        "title": "ofono's QMI voice driver must register for call notifications",
+        "general": "ofono 2.12 qmimodem/voicecall.c only registers a listener for ALL CALL STATUS (0x2e) and never sends VOICE INDICATION REGISTER (0x03). Some modems send call status only to QMI clients that registered for call notification events (TLV 0x13 = 1); there the network reaches the phone (CSFB to 2G is visible in the status bar) but ofono never learns of the call and nothing rings. Diagnose with a raw QMI client over QRTR on the voice service: registered it sees SETUP (0x0a), INCOMING (0x02), DISCONNECTING, END; unregistered it sees nothing. Fix: send INDICATION REGISTER with 0x13 at probe, as ModemManager does.",
+        "instance": "Pro1-X SM6115 mainline SFOS 5.2, ofono 2.12 qrtrqmi, MPSS.HA.1.1 with the Germany VoLTE carrier MCFG, 2026-10-30: incoming calls failed awake and suspended on two kernels, also after flight mode; ofono 2.12.0+git4-2 with the registration rings and answers. Earlier the same day calls had rung once without it, cause of that difference unknown.",
+        "confidence": "confirmed",
+        "date": "2026-10-30",
+        "source": "github.com/moWerk/sailfishos-pro1x-mainline commit 30b16b4 (patches/ofono/0021)"
+      },
+      {
+        "title": "glink-smem handles the modem interrupt in s2idle but reports no wakeup: SMS wait for the next timer",
+        "general": "Mainline qcom_glink_smem requests its edge interrupt with IRQF_NO_SUSPEND and never calls a pm_wakeup function, and smp2p's wake IRQ stays disabled by default. With a deep system idle state (CPUs, cluster and system collapsed, RPM vmin) a message from the modem is serviced inside the s2idle loop, which then goes straight back to sleep: incoming SMS and calls are delivered only at the next unrelated wakeup (RTC alarm, Wi-Fi, USB). Fix: register a standalone wakeup source (wakeup_source_register(NULL, name)) for edges whose node has wakeup-source, and report pm_wakeup_ws_event(ws, 0, true) from the edge interrupt. Do NOT make the edge device itself wakeup capable: its wakeup class device becomes a child of the edge, qcom_glink_native_remove() unregisters every child (it assumes all are rpmsg channels), and the later device_wakeup_disable() in the edge's device_del then unregisters freed memory: an oops on every remoteproc recovery, modem dead until reboot (seen in the field after a WLAN firmware assert; reproduce with echo 2 > /sys/kernel/debug/remoteproc/remoteproc0/crash). Downstream reaches the same through a qrtr wakeup source for modem node IDs. A 2024 upstream attempt that made every edge wakeup capable was not merged (spurious wakeups, laptops waking in a bag); the per-edge DT opt-in addresses that. Diagnose: the kernel log shows two 'Timekeeping suspended' lines within one suspend around the SMS, and the notification follows the next 'Triggering wakeup from IRQ' line.",
+        "instance": "Pro1-X SM6115, mainline 7.3 with a PSCI system power domain: before, an SMS was shown 0.3 s after an unrelated VBUS wake; with the patch SMS arrived 6 and ~20 s after sending while suspended on battery, a call rang before the caller heard the ringback. Modem edge 2 wakeups per hour, drain unchanged (40.0 mA / 60 min, 38.6 mA / 30 min). Port patches 0058-0060.",
+        "confidence": "confirmed: SMS/call delivery (also re-measured on the fixed version, SMS asleep at once, 39.2 mA/30 min); the fixed version recovers the modem. The silent crash after a recovery is not this patch (see the ath10k entry)",
+        "date": "2026-11-02",
+        "source": "github.com/moWerk/sailfishos-pro1x-mainline commit d3da292, notes/sleep.md"
+      },
+      {
+        "title": "Modem recovery ends in a silent SoC reset unless ath10k (WCN3990-family over the modem) was power-cycled once after boot",
+        "general": "On a Qualcomm phone whose WLAN firmware runs on the modem (ath10k_snoc, WCN3990/WCN3950), a modem subsystem restart can complete in Linux ('remote processor modem is now up') and the SoC then resets about a second later into crash-dump mode (Qualcomm 900e) with nothing in the kernel log: not a panic, a hang or reset below the kernel. The condition that mattered: ath10k had only run its boot-time sequence (firmware probe power-up/down, then interface start). Unbinding ath10k, reloading the module, or one Wi-Fi power cycle later (connman Powered false/true, i.e. mac80211 stop/start: QMI wlan_disable, L8 off, wlan_enable) made every following recovery complete. Instrumented ath10k showed it does nothing in the fatal second (server_exit and the crash dump, then no server_arrive before the reset), so do not hunt inside ath10k's restart path. Methods that worked: the debugfs trigger echo 2 > /sys/kernel/debug/remoteproc/remoteproc0/crash; a Sahara client to dump DDR from 900e and read the printk text with strings around a /dev/kmsg marker; Sahara RESET to reboot without the author; printk-instrumented copies of the ath10k modules built out of tree when the kernel lacks kprobes. Root cause unknown; workaround: one Wi-Fi off/on via connman after the station first associated. A SIM in the slot was part of the condition: with the SIM removed the same boot-time state recovered 3/3, so test with a registered modem, and a 'fix' tried without the SIM proves nothing.",
+        "instance": "Pro1-X SM6115, mainline 7.3, SailfishOS 5.2, 2026-11-02: boot-loaded ath10k + first modem crash -> 900e 3/3 (stock and traced modules); unbound, reloaded or toggled -> recovers 7/7. Real trigger seen: WLAN firmware assert wal_css_handle_sleep_failure after a WoW resume. At boot QMI wlan_disable took 65 ms, in the protecting toggle 1.6 s; Bluetooth on the same chip holds three of the four rails, so only L8 cycles. qcom,msa-fixed-perm is set. Survived a third crash after 30 min asleep on battery; hours not yet tested. Without the SIM: 400 mV L8 (daily DT) 3/3 and 640 mV L8 (downstream icnss value, also qrb4210-rb2) 4/4 recovered, so the L8 lead is untested until the SIM is back",
+        "confidence": "reproduced on one device with a SIM; SIM dependence n=3; mechanism unknown",
+        "date": "2026-11-02",
+        "source": "github.com/moWerk/sailfishos-pro1x-mainline commits 0101fcf, cbb23f2, notes/modem-recovery-crash.md"
+      },
+      {
+        "title": "The modem's IMS data request needs the 3GPP profile index on the host side: APN alone is refused",
+        "general": "With a host-side IMS data server on QRTR (QMI service 770, as 81voltd provides), a Qualcomm modem's IMS stack asks the host for the IMS PDN with Start Connection (0x20), naming the APN, the IP family and a 3GPP profile index. Bringing that PDN up with WDS START NETWORK carrying only the APN (what oFono's qmimodem gprs-context sends) fails with CallFailed, verbose call end reason type 2 (call manager) 231; the same request with the 3GPP profile index TLV (0x31) is granted. IPv4 on the IMS profile is refused (CM 208): the IMS PDN is IPv6 only. The modem sent 0x20 only with the voice domain at ps-preferred; at cs-preferred its IMS client connected to service 770 but never asked. oFono reads no call end reason ('Unknown error type'): a one-process QMI client (bind mux, set IP family, start) shows it, since on QRTR a qmicli client lives only as long as its process.",
+        "instance": "Pro1-X (SM6115, MPSS.HA.1.1) 2026-11-12, kernel 7.3, SailfishOS 5.2.0.22, oFono 2.12, Vodafone DE on LTE, MCFG Germany-VoLTE-Vodafone: 0x20 = APN 'ims', IPv6, profile 2; profile 2 is APN ims, ipv4-or-ipv6, auth none. Granted with profile 2 (with or without the APN), refused with APN ims and CHAP or no auth. Internet context on another mux unaffected. With the PDN up (a Python stand-in for 81voltd, no ModemManager, voice domain ps-preferred), two incoming calls rang at once, stayed on LTE (4G in the status bar, where every call had fallen back to 2G before) and had audio both ways (author). QMI call mode not captured; outgoing calls untested.",
+        "confidence": "confirmed",
+        "date": "2026-11-12",
+        "source": "device tests 2026-11-12 (logging service-770 probe, single-client WDS starts, oFono QMI debug log); 81voltd imsd.qmi and qvd-server.c; oFono 2.12 drivers/qmimodem/gprs-context.c"
       }
     ],
     "modem_data": [
@@ -174,6 +214,7 @@
         "date": "2026-10-26",
         "source": "moWerk call test 2026-10-26; Pro1-X port repo port/patches/ofono/README.md, port/packages/qx1050-voicecall/README.md"
       }
-    ]
+    ],
+    "gnss_engine_lock": "QMI LOC GET ENGINE LOCK (0x3B) on MPSS.HA.1.1-00140 (SM6115) answers in the newer format: no lock type TLV 0x10, a u64 lock-client mask in TLV 0x12 = 1 at boot. Mobile-initiated fixes still work, so the lock is invisible until assistance is tried: INJECT UTC TIME (0x38) indications say general failure for every uncertainty/source and INJECT XTRA DATA (0xA7) rejects the whole file at the last part. SET ENGINE LOCK (0x3A) TLV 0x01 u32 uses libqmi QmiLocLockType starting at 1 (NONE=1, MI=2, MT=3, ALL=4); 0 gives INVALID_ARG 0x30. `qmicli -d qrtr://0 --loc-set-engine-lock=none` -> mask 0, then time and xtra3grcej.bin accepted, validity 168 h (0x37 TLV 0x10: u64 start in UTC seconds, u16 hours). Android's location HAL unlocks the same way. Lead from the Guix port (mlaparie/fxtec-pro1x-guix 93a9b7f, from nyymi609 NixOS bb65696), measured 2026-11-08 on pro1x#2. With rmtfs writable (-o) the NV write should persist (unverified)."
   }
 }

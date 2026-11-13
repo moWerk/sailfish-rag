@@ -247,6 +247,14 @@
         "confidence": "confirmed",
         "date": "2026-10-25",
         "source": "port log 2026-10-25 01:34, 11:48, 15:29"
+      },
+      {
+        "title": "Portrait videos play sideways on a native port: Qt's own renderer ignores the orientation tag",
+        "general": "Camera videos are stored landscape with an orientation tag (GStreamer image-orientation rotate-90 / rotate-270, an MP4 display matrix). On hybris the Sailfish video texture backend (nemo-qtmultimedia-plugins gstvideotexturebackend) applies it, but it builds its sink from droideglsink, which a native port does not have; it then falls back to Qt 5.6's own VideoOutput renderer, which ignores the tag, so Gallery and jolla-camera's viewer show every portrait video as an unrotated landscape band. Fix in QtMultimedia's player (qgstreamerplayersession.cpp): set playbin's video-filter to a bin videoconvert ! videoflip video-direction=auto, which rotates by the tag and passes unrotated streams through. Check first that the files are right (ffprobe display matrix, gst-launch -t ... qtdemux shows image orientation) and that the tag reaches the sink (playbin with an identity before fakesink). Note: a V4L2 stateful decoder that offers only DMABuf (memory:DMABuf, DMA_DRM) cannot feed videoconvert or Qt's renderer, so playbin already decodes in software (avdec_h264); 1080p at 15 fps decodes and turns about 4x faster than real time on SM6115.",
+        "instance": "Pro1-X (SM6115) 2026-11-11, SailfishOS 5.2.0.22, Qt 5.6 qtmultimedia: port patch qtmultimedia/0015 (Release 16), commit 1274e04; author confirmed rear and front portrait upright in Gallery and the camera viewer, landscape unchanged.",
+        "confidence": "confirmed",
+        "date": "2026-11-11",
+        "source": "device tests (ffprobe, gst-launch, lipstick screenshot), nemo-qtmultimedia-plugins videotexturebackend.cpp, qgstreamerplayersession.cpp"
       }
     ],
     "tooling": [

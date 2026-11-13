@@ -44,7 +44,7 @@
       },
       {
         "title": "wcd937x warnings on the voice path",
-        "general": "Expect kernel warnings on wcd937x codecs when the voice route powers up: wcd937x_codec_enable_ear_pa calls enable_irq on an interrupt that was not disabled ('Unbalanced enable for IRQ', WARNING in kernel/irq/manage.c), plus 'clk already disabled' on each codec power cycle. Harmless for operation so far; candidate upstream fixes. q6afe may also log 'Unknown cmd 0x100f6'.",
+        "general": "Expect kernel warnings on wcd937x codecs when the voice route powers up: wcd937x_codec_enable_ear_pa calls enable_irq on an interrupt that was not disabled ('Unbalanced enable for IRQ', WARNING in kernel/irq/manage.c), plus 'clk already disabled' on each codec power cycle. Harmless for operation so far; candidate upstream fixes. q6afe's 'cmd = 0x100f6 returned error = 0x1' / 'Unknown cmd 0x100f6' is NOT harmless: 0x100f6 is the LPASS core hw DEVOTE, and the DSP refuses it because mainline q6afe never stores the client handle from the vote response (payload[0], token = hw block), so the LPASS core vote leaks and the ADSP never power-collapses (RPM master stats ADSP shutdown count 0). Fix: keep the handle per hw block and return it from q6afe_vote_lpass_core_hw (Pro1-X patch 0054, 2026-11-01: ADSP 91 XO shutdowns in 2 min after it, 0 before). Unfixed upstream as of the 7.4 merge window.",
         "instance": "Pro1-X Linux 7.3.0-qx1050, 2026-10-27, on switching to the Voice Call verb: 'Unbalanced enable for IRQ 198', 76 'wcd937x clk already disabled' during a click loop.",
         "confidence": "confirmed",
         "date": "2026-10-27",
@@ -73,6 +73,23 @@
         "confidence": "confirmed",
         "date": "2026-10-29",
         "source": "Pro1-X port repo port/kernel/patches-7.3/0026-*, commit 0e01317"
+      },
+      {
+        "title": "Headphone jack never reported: SoundWire runtime suspend swallows the MBHC alert, then line out instead of headphone",
+        "general": "WCD937x/WCD938x-class codecs on SoundWire report jack events (MBHC) as SoundWire slave alerts. When nothing plays, the SoundWire controllers and the codec slaves runtime-suspend; unless the controller's wake interrupt (second interrupt of the soundwire node, 'swr_wake_irq') actually fires, no plug is seen at all: 'mbhc sw intr' stays put in /proc/interrupts and the pending events arrive only when a stream wakes the bus. Test: keep the bus awake with a silent stream (gst-launch audiotestsrc wave=silence ! pulsesink) and plug; check /sys/bus/soundwire/devices/*/power/runtime_status. Second trap: MBHC may classify headphones as line out (HIGH_HPH or impedance above linein_th; evdev SW_LINEOUT_INSERT + SW_JACK_PHYSICAL_INSERT), and sound/soc/qcom/common.c maps only HEADPHONE and MICROPHONE to jack pins, so no ALSA jack control changes and PulseAudio's JackControl never sees a plug.",
+        "instance": "Pro1-X (SM6115, WCD9370, kernel 7.3) 2026-11-11: TX soundwire a740000 wake irq SPI 79 registered, 0 counts while plugging; with the bus awake every plug reported as line out. Not fixed yet; logs in the port's README Audio row.",
+        "confidence": "confirmed",
+        "date": "2026-11-11",
+        "source": "device tests (evdev, /proc/interrupts, runtime_status), sound/soc/codecs/wcd937x*.c, wcd-mbhc-v2.c, drivers/soundwire/qcom.c, sound/soc/qcom/common.c",
+        "superseded_by": "Headphone jack on SM6115 solved: TCSR wake bit, normally-open switches, amplifier pin switch, hand-over helper (2026-11-11)"
+      },
+      {
+        "title": "Headphone jack on SM6115 solved: TCSR wake bit, normally-open switches, amplifier pin switch, hand-over helper",
+        "general": "Four separate faults hid a 3.5 mm headset on a WCD937x/SoundWire phone, each masking the next: (1) with nothing playing the bus is in clock stop and the MBHC interrupt arrives as a SoundWire data-line wake, which on SM6115 reaches the TX controller's wake interrupt (SPI 79) only while TCSR 0xa04c bit 0 is set; downstream sets it via va_swr_gpios qcom,chip-wakeup-reg whenever the last SoundWire clock user goes away. Mainline needs a syscon write on runtime suspend (patch: qcom,wake-syscon). Test by hand first: set the bit through /dev/mem with the bus suspended, and the pending jack event arrives at once. (2) The jack switch type: downstream qcom,msm-mbhc-hphl-swh/gnd-swh = <1> equals the mainline default (no *-normally-closed property); adding qcom,*-jack-type-normally-closed inverts the plug logic (an empty jack counts as inserted, MBHC measures an open mic line, about micbias, and reports high impedance headphones / line out; every real plug is reported as a removal). Any switch-type test is meaningless while (1) is unfixed, because interrupts only pass with the bus awake. (3) sound/soc/qcom/common.c maps no pin for SND_JACK_LINEOUT; add it to the Headphone Jack pin. (4) A speaker amplifier modelled as SND_SOC_DAPM_SPK followed by an OUTPUT widget is not gated by a pin switch on that OUTPUT: the SPK widget is an endpoint itself; make the SPK widget the named endpoint. Remaining: a PulseAudio profile switch (Speaker and Headphones as separate UCM profiles on one PCM) under a running stream stalls the q6 playback port until the sink is suspended and resumed; a user helper does that on plug-in only.",
+        "instance": "Pro1-X (SM6115, WCD9370, two AW87339 amplifiers on the HPH stage, kernel 7.3) 2026-11-11: port patches 0069-0072 and qx1050-jack-kick (commit 7cd8238), tested with the original Pro1-X headset: mic line about 1020 mV (headset), jack controls and PulseAudio follow, speakers silent on the headphone path, hand-over on plug-in, music stops on unplug (wanted). Impedance detection still reads 0 ohm.",
+        "confidence": "confirmed",
+        "date": "2026-11-11",
+        "source": "device tests with /proc/interrupts, evdev, debug prints; downstream bengal-audio.dtsi, va-macro.c, msm-cdc-pinctrl.c, wcd937x-mbhc.c; mainline qcom.c, wcd-mbhc-v2.c, common.c"
       }
     ],
     "sound_server": [

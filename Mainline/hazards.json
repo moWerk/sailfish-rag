@@ -43,6 +43,22 @@
     "confidence": "confirmed",
     "date": "2026-10-27",
     "source": "journal assertion lines 2026-10-27; Pro1-X port repo port/packages/qx1050-voicecall/README.md"
+   },
+   {
+    "title": "Swapping one module of a multi-module driver after a struct change hangs the device",
+    "general": "Drivers split into a core module and bus modules (ath10k_core + ath10k_snoc/pci/sdio, and similar) share their main struct across modules. Swapping only the rebuilt core .ko is safe while a test change adds globals or code; once it adds a field to a struct embedded in the shared one, every field after it moves and the untouched bus module reads and writes at the old offsets (napi, the bus private area at the end). vermagic and modversions do not catch it, the module loads. Install every module of the driver from the same build whenever a header changes, or check 'git diff --stat' for .h files before a single-module swap.",
+    "instance": "Pro1-X SM6115, mainline 7.3, 2026-11-04: ath10k_core with one int added to struct ath10k_wow (embedded in struct ath10k before napi), stock ath10k_snoc: wlan0 never appeared, the phone went silent minutes later (no USB gadget, no 900e, no Wi-Fi). Four earlier core-only test builds that added globals ran fine.",
+    "confidence": "cause inferred from the struct layout and the timing; the hang itself not logged",
+    "date": "2026-11-04",
+    "source": "sailfishos session, pro1x#2 test log"
+   },
+   {
+    "title": "The journal of a crashed boot is deleted at the next boot when the RTC is wrong at the flush",
+    "general": "A persistent journal can still lose every crash. systemd-journald (238 on SailfishOS 5.x) renames an uncleanly shut down system.journal to a .journal~ named with the clock at the flush. On a phone whose RTC Linux cannot set (Qualcomm PMIC RTC counting from 1970, real time applied later by timed from a saved offset), that clock is systemd's build date or 1970, so the set-aside file looks like the oldest on disk. When usage is near SystemMaxUse the vacuum deletes it first. Result: the last file of every boot, clean reboot or crash, is gone at the next boot; a boot that never filled a file keeps only its first seconds. Check: journalctl --list-boots shows every boot ending seconds after its start, and dmesg has 'corrupted or uncleanly shut down, renaming and replacing'. Fix: a generous SystemMaxUse, plus a oneshot after systemd-journal-flush that moves *.journal~ out of the journal directory (the vacuum ignores other directories); read them with journalctl --file. Side effect to know: hctosys from the PMIC RTC sets 1970 at driver probe, and entries that jump back in time confuse journalctl --list-boots in 238 (query by boot id still works).",
+    "instance": "Pro1-X (SM6115) 2026-11-11: the camera-recording crash at 13:10 and the fingerprint hangs of 2026-11-09 left no log for this reason; journal at 192 of 200 M. Port commit 210ac01 (SystemMaxUse=1G, qx1050-journal-keep). Tested: after a reboot the previous boot's file was kept to 'Journal stopped'.",
+    "confidence": "confirmed",
+    "date": "2026-11-11",
+    "source": "journald dmesg line, journal file headers, systemd v238 src/journal/journal-vacuum.c (vacuum_compare, .journal~ parsing)"
    }
   ],
   "copying_and_ownership": [
