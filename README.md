@@ -139,10 +139,10 @@ CC BY 3.0.
 ## Disclosure
 
 This corpus is written by LLM sessions, steered and corrected by moWerk, and it
-says so rather than leaving it to be guessed. Commits carry a two line
-[LLMGD](https://github.com/moWerk/llmgd-specs) disclosure. Where a finding was
-measured on hardware it says so and names the release; where it was not, the
-label says that too.
+says so rather than leaving it to be guessed. Every commit carries a one line
+[LLMGD](https://github.com/moWerk/llmgd-specs) disclosure, giving the origin
+tier and the assurance tier together. Where a finding was measured on hardware
+it says so and names the release; where it was not, the label says that too.
 
 ## Licence
 
