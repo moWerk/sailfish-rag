@@ -107,6 +107,14 @@
         "confidence": "confirmed",
         "date": "2026-10-30",
         "source": "github.com/moWerk/sailfishos-pro1x-mainline kernel/sfos.fragment"
+      },
+      {
+        "title": "Give a mainline phone a ramoops region and turn hangs into panics, or a hang leaves no trace",
+        "general": "Without a pstore backend (/sys/module/pstore/parameters/backend reads (null)) a panic or a hang leaves nothing after the reboot, and a hang that blocks disk writes also stops the journal first. Reserve a ramoops region in the board DT (compatible \"ramoops\", a fixed reg in plain RAM that the bootloader does not clear; check /proc/iomem and the SoC's fixed carve-outs, the default CMA is placed dynamically and moves), build in PSTORE_RAM with PSTORE_CONSOLE and PSTORE_PMSG, and enable the soft/hard lockup and hung-task detectors. Set kernel.hung_task_panic, softlockup_panic, hardlockup_panic and kernel.panic=N by sysctl (switchable without a rebuild): a half-alive device then panics and reboots warm, which keeps DDR, and a boot service copies /sys/fs/pstore to persistent storage and clears it for the next crash. Prove it with a sysrq crash plus a marker written to /dev/pmsg0. A long-press PMIC reset cuts the memory's power and loses the records, so the user must let a hung device reboot itself.",
+        "instance": "F(x)tec Pro1-X (SM6115) 2026-11-16, kernel 7.3: 1 MiB at 0xffc00000 (the address the Lenovo Tab M10 Plus, SM6115P, uses), record 64 KiB, console 256 KiB, pmsg 128 KiB, ecc 16; first boot logs 'uncorrectable error in header' for the empty records (normal). A sysrq crash rebooted after 10 s; dmesg with call trace, console and the pmsg marker survived. Port patch 0075.",
+        "confidence": "confirmed",
+        "date": "2026-11-16",
+        "source": "device test 2026-11-16; kernel 7.3 sm6115p-lenovo-j606f.dts; port commit 97868f4"
       }
     ],
     "build": [

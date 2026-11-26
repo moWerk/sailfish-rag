@@ -46,8 +46,8 @@ project, so an agent carries the instructions with it.
 
 This corpus came out of porting SailfishOS 5.2 onto the F(x)tec Pro1-X
 (Qualcomm SM6115) on its own 7.3 kernel, with no vendor kernel, no libhybris
-and no halium. 359 labelled entries across fourteen chapter files, counted as
-the objects that carry a `confidence` field: 287 confirmed, 16 confirmed with a
+and no halium. 365 labelled entries across fourteen chapter files, counted as
+the objects that carry a `confidence` field: 292 confirmed, 17 confirmed with a
 stated qualification in the label itself, 30 reported by a named source, 20
 inferred, and 6 whose label states a mixed result in its own words instead of
 picking one of those words.
@@ -65,7 +65,7 @@ picking one of those words.
 | `camera.json` | camss, sensor and lens drivers, libcamera pipeline and software ISP, autofocus, frame rates |
 | `sensors.json` | sensors behind a DSP (SSC), hexagonrpc, libssc, the step counter, the framework adaptors |
 | `display_input_power.json` | GPU and display, keyboards and touch, haptics, battery and charger, USB gadget networking |
-| `packaging.json` | building userspace for the target OS: SDK, toolchains, packages the OS lacks, version locks across upgrades |
+| `packaging.json` | building userspace for the target OS: SDK, toolchains, packages the OS lacks, version locks across upgrades, and building a distributable image rootless |
 | `userspace_sailfishos.json` | what SailfishOS middleware expects on mainline and what had to change. Another OS gets its own file, never a mix |
 | `devices.json` | per-device status matrix with the date of the newest evidence |
 | `upstreaming.json` | sign-off and AI-disclosure rules, kernel and device tree submission rules, what to send first, the port's per-patch backlog |

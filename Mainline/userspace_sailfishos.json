@@ -421,6 +421,14 @@
         "confidence": "confirmed",
         "date": "2026-10-28",
         "source": "github.com/moWerk/sailfishos-pro1x-mainline (port commits c7f24d6, a24b9e4; kernel patches 0017-0020)"
+      },
+      {
+        "title": "Power-off alarm: dsme needs more than two minutes between shutdown and the alarm",
+        "general": "dsme programs the RTC wakeup for a power-off alarm only at its own exit (modules/iphb.c, rtc_set_alarm_powerup): the wakeup is set STARTUP_TIME_ESTIMATE_SECS (60 s) before the alarm, and nothing is programmed when what is left is under SHUTDOWN_TIME_ESTIMATE_SECS (60 s). An alarm less than about 2 minutes after the power-off therefore never wakes the phone, by design; test with at least 5 minutes. dsme also skips the wakeup entirely when home is encrypted (dsme_home_is_encrypted: act-dead alarms unsupported). The 'IPHB: failed to open /dev/rtc0' at boot when the RTC driver is a module that loads after dsme is harmless: dsme attaches the RTC again when it needs it.",
+        "instance": "Pro1-X #2 on the HADK-mainline image, 2026-11-24: alarm 79 s after shutdown did not wake (no RTC alarm programmed), alarm ~11 min after shutdown woke the phone and rang; rtc-pm8xxx (module) registers at 7-10 s, dsme starts at ~4.7 s in every boot. dsme 0.84.9.",
+        "confidence": "confirmed",
+        "date": "2026-11-24",
+        "source": "github.com/sailfishos/dsme modules/iphb.c; memeline reports/hadk-restructure/00-night-run-2026-11-24.md"
       }
     ]
   }

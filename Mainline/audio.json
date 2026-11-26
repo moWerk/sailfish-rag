@@ -200,6 +200,14 @@
         "confidence": "confirmed",
         "date": "2026-10-29",
         "source": "Pro1-X port repo port/packages/qx1050-voicecall/README.md, commit 9f784e6; moWerk call tests 2026-10-29"
+      },
+      {
+        "title": "Bluetooth call audio on a q6voice port: the AFE real-time proxy ports bridge the DSP voice session to the host",
+        "general": "On Qualcomm q6voice (pre-AudioReach) devices a Bluetooth headset's call audio reaches the host over HCI (SCO through the BT UART), but the DSP voice session only talks to AFE ports. The AFE real-time proxy ports (0x2000 RX: the DSP plays into it, the host reads; 0x2001 TX: the host writes, the DSP captures) bridge the two: start them as ordinary back ends with the RT proxy config (param 0x10213: 16-bit interleaved, frame = period, jitter half a frame) so the voice mixers can route VoiceMMode1 there, and give the host a PCM that maps a buffer (AFE_SERVICE_CMD_SHARED_MEM_MAP_REGIONS, size in 4 KiB multiples, address with the SMMU stream id in bits 32 and up, so the buffer itself below 4 GiB) and reads/writes one period per timer tick (RT_PROXY_PORT_READ_V2/WRITE_V2). On SailfishOS: PulseAudio with headset=ofono (the droid backend never makes a headset sink without the hybris HAL), the xpolicy HFP rules need handsfree_head_unit and bluetooth.protocol matching instead of the hybris headset_head_unit/sco_sink names, the phone's card must still take the Voice Call verb in a BT call, and the bridge loopbacks need a policy group with nopolicy or the policy moves them to the call sink.",
+        "instance": "F(x)tec Pro1-X (SM6115, WCN3950) 2026-11-17, kernel 7.3 + out-of-tree q6voice, port patches 0076/0077: voice session on the proxy ports, host reads and writes acknowledged and PulseAudio streams RUNNING 30 s at 48 kHz without a call; gate 0 (earbud mic on the host over HCI) passed 11-16. A call with a headset not yet tested.",
+        "confidence": "confirmed (kernel and host plumbing, no call); inferred (the SailfishOS policy fixes, untested in a headset call)",
+        "date": "2026-11-17",
+        "source": "device tests 2026-11-16/17; Qualcomm audio-kernel LA.UM.9.15 (q6afe.c, msm-pcm-afe-v2.c, msm-dai-q6-v2.c, bengal.c); port commits 79a4277, 0a036ab, 583a4e6"
       }
     ]
   }
