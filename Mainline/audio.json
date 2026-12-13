@@ -90,6 +90,38 @@
         "confidence": "confirmed",
         "date": "2026-11-11",
         "source": "device tests with /proc/interrupts, evdev, debug prints; downstream bengal-audio.dtsi, va-macro.c, msm-cdc-pinctrl.c, wcd937x-mbhc.c; mainline qcom.c, wcd-mbhc-v2.c, common.c"
+      },
+      {
+        "title": "WCD937x headset mic on mainline: the ADC lands on SWR_MIC0, not on the downstream lane",
+        "general": "Do not copy the downstream TX macro lane for an analog mic. With the upstream qcom,tx-port-mapping <1 1 2 3> the codec's TX port 1 (ADC1) and port 2 (ADC2, the headset mic) both land on SoundWire master port 1, channel 1, which the TX macro reads as SWR_MIC0; the master side ignores qcom,tx-channel-mapping for this, so ADC1 and ADC2 share one slot and only one can run at a time (both on gives full-scale garbage, most power above 12 kHz). The device tree DAPM route must say \"TX SWR_INPUT0\", \"ADC2_OUTPUT\". Symptoms of the downstream route (ADC2 on SWR_INPUT4): capture on SWR_MIC4 is exact digital zero with every DAPM widget On; capture on SWR_MIC0 fails with an ALSA I/O error because DAPM has no path, which also makes SWR_MIC0 silently drop out of a sweep of the lanes. Method that found it: read the codec's and the master's port registers from debugfs (soundwire/master-N/<slave>/registers and qualcomm-sdw/qualcomm-registers) while a capture runs, and compare ChannelEn, offset and interval on both sides; a capture whose only content is a decaying high-pass transient followed by exact zero means the decimator sees a constant input, not a dead link. A gain step (ADC2 Volume) that moves the captured level by the expected dB proves the signal runs through that ADC. Also as stock and the downstream driver: MBHC Switch and DEC0_BCS Switch on while the headset mic records.",
+        "instance": "F(x)tec Pro1-X (SM6115, WCD9370): linux-pro1x ef97f2b55 (route), droid-config-qx1050 3705881/6fc0ddb (UCM SWR_MIC0, ADC2 Volume 20, TX_DEC0 Volume 92: normal speech about -20 dBFS; 10/84 gave -47 dBFS). Voice captured 2026-11-29.",
+        "confidence": "confirmed on the device (register reads, gain step, voice capture)",
+        "date": "2026-11-29",
+        "source": "memeline session, reports/x-survey-2026-11-27/10-fix-progress.md (private)"
+      },
+      {
+        "title": "WCD93xx headphone pop at stream start and sink suspend: switch the PA inside the SoundWire stream",
+        "general": "On WCD937x/938x/939x codecs the headphone PA must change state while the SoundWire stream runs (between sdw_enable_stream and sdw_disable_stream). As DAPM PGA widgets the HPHL/HPHR PAs switch before the stream starts and after it stops, which pops at every stream start and at every idle suspend of the sink, also with the digital path muted and with or without the compander. Jonathan Marek's fix for wcd938x/wcd939x (posted November 2025, not in 7.3) drops the PGA widgets and switches the PAs from the SoundWire DAI's mute_stream callback; the DAC events record which PA is in use. When porting to a codec whose PA bit was written by the DAPM widget itself (wcd937x), write the bit where DAPM did (between the old pre- and post-power steps) so the 7/20 ms settling time still follows it, and act on playback only if the TX DAI shares the ops. Before porting: rule out the signal (mute digitally before the suspend: pop stays) and confirm the moment (raise the suspend timeout: pop moves with it). The usual userspace workaround elsewhere is never suspending the headphone sink, which costs power.",
+        "instance": "F(x)tec Pro1-X (WCD9370): linux-pro1x 20eba939c; tested 2026-11-30 with wired headphones, pop at start and suspend gone, also with the virtual keyboard's key clicks.",
+        "confidence": "confirmed on the device",
+        "date": "2026-11-30",
+        "source": "memeline session, reports/x-survey-2026-11-27/10-fix-progress.md (private); lkml 2025-11-24 'wcd938x/wcd939x fixes'"
+      },
+      {
+        "title": "Switching WCD93xx headphone PAs from mute_stream must be idempotent, or class-H counts go negative and all RX outputs fall silent",
+        "general": "A pop fix that moves the HPH PA switch into the SoundWire DAI mute_stream callback (as in Jonathan Marek's wcd938x/wcd939x series) also counts class-H users (wcd_clsh_ctrl_set_state PRE_DAC / POST_PA). ASoC may call mute_stream(mute=1) more than once per stream end (trigger and hw_free; seen with Linux 7.4, not with 7.3). Every extra mute decrements the wcd-clsh-v2 buck_users/flyback_users below zero; the next power-up stops at 0 and never sets VPOS/VNEG (ANA_RX_SUPPLIES bits 7:6), so speaker (if fed from HPH), earpiece and headphones are all silent until reboot while DSP, RX macro and the whole DAPM path report active. Fix: keep a per-channel PA state and switch only on a change (switch off a PA that is on even if its DAC path is already down). Diagnosis that worked: register snapshot diff silent vs good during the same playback (only ANA_RX_SUPPLIES mattered), then debug prints of the clsh counters.",
+        "instance": "Pro1-X (SM6115, WCD9370) 2026-12-02 on 7.4.0-rc5: silent after a call; ANA_RX_SUPPLIES 0x0d vs 0xcd; counts -1/-2; fix linux-pro1x sfos-7.4 7d6f2ea0dc90, tested by the author (playbacks, headset call, playback after). A first wrong lead (RX macro regcache FLAT vs MAPLE) was ruled out by A/B over several boots: the silence only appears after the triggering sequence, so one reboot between 'silent' and 'works' proves nothing.",
+        "confidence": "confirmed",
+        "date": "2026-12-02",
+        "source": "linux-pro1x sfos-7.4 7d6f2ea0dc90; device snapshots and clsh debug log 2026-12-02"
+      },
+      {
+        "title": "Headset not detected for 3-40 s while the speaker plays: false cross connection from speaker amps on the HPH lines, and wcd937x registers a GND/MIC swap without a switch",
+        "general": "wcd-mbhc's correct-plug work reports a cross-connected plug as GND_MIC_SWAP, i.e. removed, until a later detection. The cross-connection check reads the HPH lines' voltage; if speaker amplifiers hang off the HPH outputs and are on, they bias the lines above the threshold. wcd937x also registers swap_gnd_mic although its us-euro GPIO is optional (wcd939x does it only with its mux): without the GPIO the handler toggles nothing and returns true. Fix: register the swap only with the GPIO; without a swap handler ignore the cross connection and let the ADC decide. Debug method: log evdev SW_HEADPHONE_INSERT, `pactl subscribe`, the amp pin switch and its DAPM widget with timestamps (systemd-run units, they survive ssh); /proc/interrupts counts of 'mbhc sw intr'. Never use a looping test player that restarts the stream: it distorts the timing.",
+        "instance": "Pro1-X 2026-12-07: aw87339 amps on HPHL/HPHR_OUT; dmesg 'cross connection found, Plug type 4'; PulseAudio/UCM reacted in 0.3-0.4 s after the kernel report. linux-pro1x sfos-7.4 6de79529ff59; with Sailwave on the speaker the headset takes over at once, removal pauses.",
+        "confidence": "confirmed",
+        "date": "2026-12-08",
+        "source": "memeline 2026-12-07"
       }
     ],
     "sound_server": [
@@ -124,6 +156,22 @@
         "confidence": "confirmed",
         "date": "2026-10-23",
         "source": "Pro1-X port repo port/notes/research/research-audio.md, port/droid-config-qx1050/sparse/etc/pulse/arm_qx1050_default.pa"
+      },
+      {
+        "title": "Built-in and headset mic on one capture PCM: separate PulseAudio profiles, switch the card profile",
+        "general": "Two UCM capture devices on the same PCM (e.g. Mic and Headset both on hw:N,1) never become two ports of one source in PulseAudio 17: they end up in separate card profiles, with or without ConflictingDevice. A SailfishOS xpolicy that switches the headset by setting a port on the built-in mic's source then fails ('failed to set source ... port to [In] Headset'), and every PulseAudio recording stream, the built-in mic included, ends in 'Stream error: Bad state'. Fix: switch the card profile with the jack ([card] sections, name = equals:$card, profile = the '<verb> (<devices>)' name) and point the headset source variable at the headset port. Check recording through PulseAudio (parecord) after every UCM change, not only through ALSA. Never restart PulseAudio while an arecord holds the capture PCM: it probes the device busy and loads no card at all.",
+        "instance": "F(x)tec Pro1-X, SailfishOS 5.2: droid-config-qx1050 0ad0225; headset in -> HiFi (Headphones, Headset), out -> HiFi (Mic, Speaker), verified 2026-11-29.",
+        "confidence": "confirmed on the device",
+        "date": "2026-11-29",
+        "source": "memeline session, reports/x-survey-2026-11-27/10-fix-progress.md (private)"
+      },
+      {
+        "title": "PulseAudio policy-enforcement 14.2.50 / modules-nemo 14.2.33 on a mainline UCM port: same routing as 14.2.49 / 14.2.32",
+        "general": "14.2.50 forwards port availability to ohm and switches device-state and card-profile notifications to method calls (JB#61377); with ohm 1.11.0 (newest in 5.2.0.22) headset switching works the same. The old versions are in releases.jolla.com 5.1.0.11 (jolla/aarch64/oss), not in 5.2.0.22: fetch them before updating, for a rollback. A/B only with the headset state verified (evdev switch), a first wrong 'regression' came from an unplugged headset.",
+        "instance": "Pro1-X 2026-12-07: A/B with moWerk, identical behaviour; kept 14.2.50/14.2.33.",
+        "confidence": "confirmed",
+        "date": "2026-12-08",
+        "source": "memeline 2026-12-07"
       }
     ],
     "call_audio": [
@@ -208,6 +256,14 @@
         "confidence": "confirmed (kernel and host plumbing, no call); inferred (the SailfishOS policy fixes, untested in a headset call)",
         "date": "2026-11-17",
         "source": "device tests 2026-11-16/17; Qualcomm audio-kernel LA.UM.9.15 (q6afe.c, msm-pcm-afe-v2.c, msm-dai-q6-v2.c, bengal.c); port commits 79a4277, 0a036ab, 583a4e6"
+      },
+      {
+        "title": "Locate a pop or a buzz before touching the codec",
+        "general": "A crackle 'when the sink goes away' is usually the idle suspend closing the PCM (DAPM powers the headphone amplifier down) and its resume: raise module-suspend-on-idle's timeout to 15 s for one test and listen; a crack exactly at the SUSPENDED transition proves it. A faint rhythmic tick on wired headphones with the whole audio path suspended (no SoundWire or codec wakes in /sys runtime_status, no codec interrupts) is analog coupling from another block drawing current in that rhythm: switch subsystems off one by one (radio, charger, NFC) instead of tuning audio.",
+        "instance": "F(x)tec Pro1-X: the pop was the WCD937x headphone PA switching outside the SoundWire stream (fixed, see 'WCD93xx headphone pop'); the 1.5 to 2 s tick was NFC discovery powering the PN557 transmitter from its 5 V DC-DC, fixed with low-power card detection (see the NFC entry).",
+        "confidence": "confirmed on the device",
+        "date": "2026-11-29",
+        "source": "memeline session, reports/x-survey-2026-11-27/10-fix-progress.md (private)"
       }
     ]
   }

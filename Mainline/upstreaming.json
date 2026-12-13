@@ -17,6 +17,22 @@
     "confidence": "reported",
     "date": "2026-10-27",
     "source": "https://wiki.debian.org/Mobile (Debian, CC BY-SA 4.0); https://fedoraproject.org/wiki/Mobility/SDM845 (Fedora, CC BY-SA 4.0); https://wiki.pine64.org/wiki/PinePhone_Software_Releases; https://momi.ca/posts/2022-09-07-mainline/ (Anjan Momi, CC BY-SA 4.0); https://bootlin.com/pub/conferences/2016/collab-summit/petazzoni-upstreaming-hw-support-in-linux-kernel-why-how.pdf (Thomas Petazzoni, CC BY-SA 3.0)"
+   },
+   {
+    "title": "Kernel: disclose AI help with the standard Assisted-by trailer, never with a custom format",
+    "general": "Kernel trailers are standardized; a project-specific disclosure format (even below the ---) draws push-back ('far west if every contributor had their own'). The de-facto form is one trailer among the tags: 'Assisted-by: <agent>:<model>' (thousands of mainline commits since v7.0: 'Assisted-by: LLM', 'Assisted-by: Claude:claude-opus-5', 'Assisted-by: Antigravity:gemini-3.1-pro'). generated-content.rst asks for transparency in prose, coding-assistants.rst forbids an AI from adding Signed-off-by and makes the submitter responsible for reviewing all AI-generated code. Personal caveats ('the assistant ran the tests on my device', 'I do not claim to understand the driver beyond the change') belong as plain notes below the --- (git am drops them). Maintainer opinions differ per subsystem; some say most people use AI anyway and disclosure debates are pointless.",
+    "instance": "Pro1-X WCN3950 patch (2026-12-12) carried two long LLMGD lines below the ---: bluez CI GitLint B1 failed on them (223/185 chars) and kido said reviewers would ask to drop them. v2 draft: 'Assisted-by: Claude:claude-opus-5-5' plus the caveat as a note.",
+    "confidence": "confirmed",
+    "date": "2026-12-13",
+    "source": "memeline 2026-12-13, Matrix advice by kido and beroset"
+   },
+   {
+    "title": "Check each upstream project's AI policy before preparing anything",
+    "general": "Some projects refuse AI-assisted contributions outright, including bug reports. Look for Documentation/ai-policy.rst, AGENTS.md, CONTRIBUTING.md in the target repository right before sending; such files appear without notice.",
+    "instance": "2026-12-12: libcamera master carries Documentation/ai-policy.rst (since 2026-09-21: no generative-AI code, commit messages or bug reports); sailfishos/connman added AGENTS.md on 2026-12-09 (JB#66099: no AI-generated code, PR descriptions or commit messages, bans threatened). sailfishos/usb-moded, ofono, qtmultimedia, mer-hybris/mce-plugin-libhybris, gst-plugins-good had none that day.",
+    "confidence": "confirmed",
+    "date": "2026-12-13",
+    "source": "memeline 2026-12-13, Matrix advice by kido and beroset"
    }
   ],
   "kernel_submission": [
@@ -35,6 +51,38 @@
     "confidence": "reported",
     "date": "2026-10-27",
     "source": "https://docs.kernel.org/process/maintainer-soc.html (Linux kernel, GPL-2.0)"
+   },
+   {
+    "title": "A patch description that reads like an LLM risks a v2 request or being ignored",
+    "general": "Write it as a person would explain it: what is wrong (1-2 lines plus the one error line), why this change fixes it and how you know it is correct, one line on the fix, Fixes tag. No discovery story, investigation steps, test matrices or mechanism tutorials; test details in one sentence below the ---. Maintainers tired of AI contributions skim and skip LLM-shaped text even when the code is right. Words that mark LLM text: 'this patch', 'comprehensive', 'robust', 'ensure', 'note that', recap and setup sentences.",
+    "instance": "Pro1-X WCN3950 patch: content judged 'simple enough to be accepted', description judged 'claudespeak' by kido and beroset; the AsteroidOS PRs written in the short style were merged without comment.",
+    "confidence": "confirmed",
+    "date": "2026-12-13",
+    "source": "memeline 2026-12-13, Matrix advice by kido and beroset"
+   },
+   {
+    "title": "Tested-by on someone else's posted series: short reply-all in the thread",
+    "general": "Valuable to maintainers and not spammy (kido). Reply to the series' cover letter (or the single patch) with all original recipients, In-Reply-To/References set, quote trimmed to the subject line, one line naming board, kernel and what was checked, then 'Tested-by: Full Name <address>' with the address in angle brackets; an optional '# board' comment after it is common. A backport is fine if the line says so. No disclosure paragraph needed.",
+    "instance": "2026-12-13: two Tested-by replies to Michael McAllister's WCN3950 power-off v4 and sm6115 cluster idle v3 1/3, Pro1-X, sent from git send-email with the headers in the file.",
+    "confidence": "confirmed",
+    "date": "2026-12-13",
+    "source": "memeline 2026-12-13, Matrix advice by kido and beroset"
+   },
+   {
+    "title": "git send-email traps when sending from a mail file",
+    "general": "Port 465 is implicit TLS: smtpEncryption must be 'ssl' ('tls' means STARTTLS on 587 and hangs before the password prompt). TLS and AUTH need the Perl modules IO::Socket::SSL and Authen::SASL (on Arch the optional deps perl-io-socket-ssl, perl-authen-sasl). --suppress-cc=all also drops the Cc header of the file itself (only the To recipient remains): suppress only self/sob/misc-by/body/bodycc/cccmd for a reply. Without --to it asks 'To whom should the emails be sent'; Enter adds nobody and the file's To/Cc are used. A name with non-ASCII letters needs --8bit-encoding=UTF-8. Always run --dry-run first and read the RCPT TO list.",
+    "instance": "moWerk's first sends, 2026-12-12/13: a hang on 465 with 'tls', the missing Perl modules on a host with a stale package database, a dry run that showed only one recipient before the Cc fix.",
+    "confidence": "confirmed",
+    "date": "2026-12-13",
+    "source": "memeline 2026-12-13, Matrix advice by kido and beroset"
+   },
+   {
+    "title": "Following a sent patch: patchwork API instead of lore; the bluez CI lints the whole mail",
+    "general": "lore.kernel.org answers 403 to scripted requests; patchwork.kernel.org has an API (/api/patches/?project=bluetooth&q=..., /api/series/<id>/, comments) and shows state and CI checks. The bluez CI runs gitlint over the mail text including notes below the --- (80-column limit), even though git am drops them.",
+    "instance": "WCN3950 patch: on patchwork within minutes (series 1241458); CI all PASS except GitLint B1 on the disclosure lines.",
+    "confidence": "confirmed",
+    "date": "2026-12-13",
+    "source": "memeline 2026-12-13, Matrix advice by kido and beroset"
    }
   ],
   "device_tree_bindings": [
@@ -95,6 +143,14 @@
     "confidence": "reported",
     "date": "2026-10-27",
     "source": "https://bootlin.com/pub/conferences/2014/elce/petazzoni-soc-mainlining-lessons-learned/petazzoni-soc-mainlining-lessons-learned.pdf (Thomas Petazzoni, Bootlin, CC BY-SA 3.0); https://www.collabora.com/news-and-blog/news-and-events/initial-upstream-support-for-the-rockchip-rk3576.html"
+   },
+   {
+    "title": "Start small to build reputation: Tested-by tags and one-line fixes before larger series",
+    "general": "Begin with low-risk, easy-to-verify contributions (Tested-by on stalled series, small fixes with a clear error line), written short, before sending larger or debatable changes. Wait for maintainer or mentor feedback between steps; resend or ping only after about two weeks of silence.",
+    "instance": "moWerk's plan 2026-12-13: the WCN3950 two-line fix as test balloon, then two Tested-by; the bigger usb-moded and sleep items later.",
+    "confidence": "inferred",
+    "date": "2026-12-13",
+    "source": "memeline 2026-12-13, moWerk and kido"
    }
   ]
  }

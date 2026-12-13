@@ -245,6 +245,22 @@
         "confidence": "confirmed",
         "date": "2026-10-30",
         "source": "github.com/moWerk/sailfishos-pro1x-mainline"
+      },
+      {
+        "title": "Prove an event you cannot capture by the code path that waits for it",
+        "general": "When a tool cannot show an event (here: a Bluetooth vendor event that the driver drops before the HCI core, so btmon never sees it), use the driver's own wait as the instrument: if a fixed version waits for the event with a timeout and fails loudly without it (qca_set_speed: wait_for_completion_timeout 100 ms, completed only by an HCI_EV_VENDOR while the drop flag is set, else 'Failed to change controller baudrate' and -ETIMEDOUT), then N clean runs through that path are N observations of the event. Check that the path really ran each time (here: a firmware download per power-on in the journal, and the operating speed set from max-speed before the download).",
+        "instance": "Pro1-X WCN3950, kernel 0.6.rc5: 20 of 20 power-ons with firmware download, 0 baudrate timeouts, so the late vendor event arrived every time; the patch text changed from 'inferred' to measured (2026-12-12).",
+        "confidence": "confirmed",
+        "date": "2026-12-13",
+        "source": "memeline 2026-12-12/13"
+      },
+      {
+        "title": "After suspends, dmesg timestamps and /proc/uptime diverge: filter kernel logs by wall clock",
+        "general": "printk timestamps stop while the system is suspended, /proc/uptime (CLOCK_BOOTTIME) keeps counting. A per-round filter like 'dmesg lines newer than the uptime at the start' silently drops every new line after a few days with sleeps. Use the journal with wall-clock times (journalctl -k --since @<epoch>) or count lines instead.",
+        "instance": "Pro1-X after 3 days up: a 20-round Bluetooth test first reported 0 firmware downloads per round; the journal showed one every 12 s.",
+        "confidence": "confirmed",
+        "date": "2026-12-13",
+        "source": "memeline 2026-12-12/13"
       }
     ],
     "process": [

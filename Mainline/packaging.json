@@ -49,6 +49,14 @@
     "confidence": "confirmed",
     "date": "2026-10-04",
     "source": "SailfishOS/sdk_on_rootless_podman.json caveats"
+   },
+   {
+    "title": "In-place kernel updates: release names, the build target and flash oneshots",
+    "general": "(1) A kernel rebuilt with the same package version-release is not reinstalled into the build target, so the boot image package packs the old kernel against the new modules; bump the release with every kernel change and check the image's 'Linux version' string against the modules directory. (2) For a device you cannot reach, give the new kernel its own release suffix so the old kernel's modules stay untouched and the rollback is one fastboot flash of the saved boot image (some ABLs cannot fastboot boot). (3) HADK boot and kernel packages add a preinit flash oneshot on update; check that its script exists before relying on it, otherwise write the boot partition yourself and verify it by checksum. (4) Unpack module tarballs into /lib/modules with --strip-components, never 'tar -C /' with lib/ entries, which can replace a /lib symlink.",
+    "instance": "F(x)tec Pro1-X: kernel-adaptation-qx1050 release 2 and 3; prereleases pro1x-k2-2026-11-29 (7.3.0-qx1050-2 next to kd6) and pro1x-nfc-2026-11-29 on the port repo.",
+    "confidence": "confirmed (1), (3) on the device; (2), (4) by design, not yet run on the remote device",
+    "date": "2026-11-29",
+    "source": "memeline session, reports/x-survey-2026-11-27/10-fix-progress.md (private)"
    }
   ],
   "building_packages": [
@@ -196,6 +204,30 @@
     "confidence": "confirmed",
     "date": "2026-11-24",
     "source": "memeline reports/hadk-restructure/00-night-run-2026-11-24.md; port hadk/ repos (local, unpublished)"
+   },
+   {
+    "title": "Moving a phone from an image-built adaptation (loose files) to the packaged one in place, without a reflash",
+    "general": "A port that started from a hand-built rootfs carries its device adaptation as files no package owns; later updates then copy single files and drift from the packaged reference device. To convert in place: (1) take the reference package set from the repos at HEAD, not from the live reference phone (it carries test leftovers and hand-copied files); (2) rpm --root <copy of the target's rpmdb> -Uvh --test the set: unowned files never conflict, so this shows only real conflicts and missing dependencies; (3) diff every path the packages write against the target rootfs (same / differ / new) and read each boot-relevant difference; (4) read every scriptlet: kernel-adaptation's group setup renumbers existing groups to the Android IDs (check the target's files for the old numeric GIDs), its flash-bootimg oneshot is added only on upgrades, droid-config-bluez5 turns /etc/bluetooth into a link, droid-config adds ssu repos; (5) leave out what writes to a layout the target does not share (img-boot's flash, patterns that pull it, a firmware package whose path is a mount on the reference); (6) back up exactly the paths the packages overwrite (rpm -qpl, existing vs new) so a rollback can restore and remove; (7) boot the target's own boot image once on the reference phone, which has the converted rootfs, before handing it out. Rollback stays partial: the packages remain in the rpm database.",
+    "instance": "Pro1-X 2026-12-04: Dodo's phone (2026-11-19 image-script build, kd6 ramdisk) to the HADK package state, bundle k5. rpm --test: no conflicts, two Jolla deps (obexd helpers via zypper). 501 paths: 412 same, 20 differ, 69 new. Groups input/audio 998/63 -> 1004/1005, no file used the old GIDs. Left out: droid-hal-img-boot, patterns, droid-firmware (rpm failed under the modem_pr vfat mount; files byte-identical anyway). kd6 ramdisk + packaged rootfs booted the reference phone (preinit USER). Published as prerelease pro1x-k5-2026-12-04; the conversion on the target itself still to be reported.",
+    "confidence": "confirmed for the checks and the boot on the reference phone; the conversion on the target is untested",
+    "date": "2026-12-05",
+    "source": "memeline 2026-12-04; port release pro1x-k5-2026-12-04; reports/dodo-vs-x-2026-12-04.md"
+   },
+   {
+    "title": "rpm -V over the own packages finds fixes that were copied by hand and never packaged",
+    "general": "A fix confirmed on the device by copying a file into place looks done, but the next image or a second device will not have it if the package was built before the commit. Run rpm -V over every own package (names from rpm -qa where the release is not the distribution's) and treat every changed file as unpackaged work; rebuild from the repo head and verify again until only timestamps differ. Generated files (modules.alias from depmod) differ by design. Also compare the SDK's copy of the source with the repo head before building: a plain copy in the SDK drifts silently.",
+    "instance": "Pro1-X 2026-12-04: droid-config 202612021811 on the X, rpm -V: rmtfs.service.d/10-qx1050.conf and the usb-moded ini changed by hand; the rmtfs shutdown fix (87f83e7) had been reported as packaged but the SDK copy lacked it. Rebuilt as 202612042056 from the head, rpm -V of all 52 own packages clean except timestamps.",
+    "confidence": "confirmed",
+    "date": "2026-12-05",
+    "source": "memeline 2026-12-04"
+   },
+   {
+    "title": "Packaging a kernel the SDK cannot build (clang + Rust): host build staged in a stand-in source directory",
+    "general": "When the kernel needs a toolchain the Sailfish SDK lacks (Rust binder: rustc, rust-src, bindgen, LLVM), build it on the host and let kernel-adaptation-simplified package the result unchanged: point source_directory at a directory holding the staged out/arch/<arch>/boot/{Image,Image.gz,dts/...} and lib/modules, plus a Makefile whose targets are all no-ops except modules_install (copies the staged modules to $(INSTALL_MOD_PATH)). Traps: the include runs a plain `make` in %build, so the FIRST rule must be a no-op default goal (otherwise modules_install runs with an empty INSTALL_MOD_PATH and tries /lib/modules); guard modules_install against an empty path; the include copies the defconfig into <source_directory>/arch/<arch>/configs/, so that directory must exist. Record the linux commit as the gitlink and the toolchain versions next to the staged kernel. The SDK package build drops from hours to minutes.",
+    "instance": "Pro1-X 2026-12-08: kernel-adaptation-qx1050 k7.4 068d300, build-kernel-host.sh on a second build host (clang/LLD 23.1.5, rustc 1.100.1, bindgen 0.73.2, 0 warnings, 1721 modules), SDK build 3 min; boot image verified (clang banner, rust_binder); booted on the X and in Dodo's kd6 layout (k7). CAVEAT 2026-12-09: binderfs mounts and BINDER_VERSION answers 8, but every mmap of a binder device fails with EINVAL, cause: bindgen task_struct layout (CONFIG_SCHEDSTATS=n), fixed in 0.6.rc5 (see the kernel build entry of 2026-12-09); a binder check needs an mmap test, not only a binderfs mount.",
+    "confidence": "confirmed",
+    "date": "2026-12-09",
+    "source": "memeline 2026-12-08"
    }
   ],
   "upgrades": [

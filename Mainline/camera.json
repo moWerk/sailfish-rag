@@ -73,6 +73,22 @@
     "confidence": "confirmed",
     "date": "2026-10-30",
     "source": "Pro1-X port repo commit 1ad949c"
+   },
+   {
+    "title": "A sensor driver's PIXEL_RATE must be the CSI-2 rate, or CAMSS refuses the PIX path",
+    "general": "V4L2 defines V4L2_CID_PIXEL_RATE for CSI-2 sensors as link frequency * 2 * lanes / bits per pixel. A driver that reports its internal pixel clock (HTS*VTS*fps) instead overstates it; CAMSS sizes the VFE clock from it, and the PIX path needs one clock per pixel (the RDI paths divide by 64/bpp and never notice), so a full-resolution mode fails with 'Pixel clock is too high for VFE' / STREAMON -EINVAL. Fix the rate and express HBLANK (hts) in the same units so line time and frame rate stay unchanged.",
+    "instance": "Pro1-X IMX582 (own driver): 576 MHz reported for 4000x3000, CSI-2 rate 456.8 MHz*2*4/10 = 365.44 MHz; with CAMSS's 5 % margin 605 MHz exceeded the SM6115 VFE maximum 460.8 MHz, 384 MHz does not. hts 7872 -> 4994 and 3040 -> 2166 keep 24.01 and 92.0 fps within 0.01 %. Kernel commit 'media: i2c: imx582: Report the CSI-2 pixel rate' on linux-pro1x sfos-7.3-k6, booted 2026-12-01 01:33: 4000x3000 streams over the PIX node (stride 5120, zero-copy EGL import), no clock error.",
+    "confidence": "confirmed",
+    "date": "2026-12-01",
+    "source": "camss-vfe.c clock check, camss.c CAMSS_CLOCK_MARGIN 105/100; dmesg 2026-11-30 'Pixel clock is too high for VFE'"
+   },
+   {
+    "title": "Sensor probe fails now and then at boot (CCI timeout, chip id -110): reproduce with bind loops, fix with a chip-id read retry",
+    "general": "Camera sensors that share a rail (here vio on a PMIC LDO) and power up together at boot sometimes miss the first register access after power-up: 'cci master N queue 0 timeout', 'failed to read chip id', probe -110. One in a dozen boots is too rare to chase by rebooting. Reproduce it without a reboot: unbind all camera parts, then write their bus ids to each driver's bind file in parallel (background echos), 20 rounds, count parts left without a driver; then the same one after the other. Parallel binding hits the race far more often (5/20 vs 1/20 here). Fix: retry the chip id read a few times, ~10 ms apart, in the driver's identify function. A userspace bind-retry timer catches the rest but leaves the camera missing until it fires.",
+    "instance": "Pro1-X 7.4.0-rc5: s5k4h7 (front) on CCI master 1, imx582 + dw9800 on master 0, all on vio L7P (PM8008). Before: about 1 in 14 boots, parallel bind loop 5/20, sequential 1/20. With 3 tries 10 ms apart in s5k4h7 and imx582: 0/20 both, 6 first-read timeouts caught. linux-pro1x sfos-7.4 bf442115cc3d. Test script: memeline work/x-cam-race.sh.",
+    "confidence": "confirmed",
+    "date": "2026-12-04",
+    "source": "device test 2026-12-04; drivers/media/i2c/s5k4h7.c, imx582.c"
    }
   ],
   "libcamera": [
@@ -160,6 +176,30 @@
     "title": "Soft IPA AGC (libcamera 0.7.2 simple): target on the linear histogram, slow and sticky",
     "general": "The simple IPA's AGC aims the mean sample value at 2.5 of 5 bins of the linear histogram, i.e. about 50 % linear, sRGB ~186 for a mid grey: photos come out bright and highlights clip; a target of ~1.5 is right for a gamma-encoded output. Three more traps: (1) the step is proportional to the absolute error, so lowering the target also slows it, and with almost everything in the lowest bin (MSV ~1.0) it creeps (2.4 % per step); make the step relative and take the largest step at the histogram ends; (2) the up path raises exposure first but the down path lowers gain first, so a raised gain sticks while exposure time sits far below its limit (more noise than needed); move gain into exposure at constant total; (3) the satisfied band (+-0.2 bins) is a hysteresis-free stop, so it settles at different points from above and below; scale it with the target and correct to half the band once outside. Also: a missing Ccm in the tuning file means no colour correction at all (half saturation); the Ccm entry must come before Adjust.",
     "instance": "Pro1-X IMX582 (port patches/libcamera 0020, 0022, 0026, imx582.yaml): dE2000 8.65 -> 3.65, chroma 0.50 -> 0.93, 128 grey 139..181 -> 125-135, settle from dark >30 s -> ~3 s, gain 7.3 -> ~2. Colour matrices: Qualcomm cc13 from the stock vendor tuning (as kabouik's Guix port extracted them)."
+   },
+   {
+    "title": "A requested stride never reaches a multi-planar capture node in libcamera's simple pipeline (planesCount 0)",
+    "general": "The simple pipeline puts the software ISP's preferred input stride into captureFormat.planes[0].bpl but leaves planesCount at 0, so V4L2VideoDevice sends num_planes = 0 on a multi-planar node and a driver that reads the caller's bytesperline only for the named planes (Qualcomm CAMSS __video_try_fmt) returns its default. Symptom: 'Input buffer stride ignored by the driver. Requested X, got Y' although v4l2-ctl with bytesperline=X on the same node is honoured. Fix: set planesCount = 1 when a stride is requested. Also align the requested stride to lcm(64, pixel group bytes): drivers round to whole packed groups (5 bytes for RAW10), so 4096 becomes 4100 and loses the 64-byte pitch EGL DMABuf import needs.",
+    "instance": "Pro1-X (SM6115 CAMSS, IMX582 RAW10), libcamera 0.8.0 rebase 2026-12-01: with both fixes the VFE PIX node (msm_vfe0_video3) kept stride 2560 for 1984 px, eglCreateImageKHR succeeded and the GPU debayer took 21.0 instead of 26.0 ms per frame at 1440x1080 output (9 % less at 1920x1080).",
+    "confidence": "confirmed",
+    "date": "2026-12-01",
+    "source": "device measurements 2026-12-01 00:00; libcamera commits on the port's rebase-08 branch (pipeline: simple: Pass the requested stride to multi-planar video nodes; debayer_egl: Ask for an input stride the capture driver keeps)"
+   },
+   {
+    "title": "CAMSS RDI write masters ignore the stride; only the VFE PIX path is line based",
+    "general": "On Qualcomm CAMSS the RDI outputs are written in frame mode (bus client with MODE_FRAME, image config 0xffff), so any requested bytesperline is ignored and the buffer pitch is width*bpp/8. The PIX output is line based and honours bytesperline. A GPU consumer that needs an aligned pitch (EGL DMABuf import) therefore needs the PIX node; libcamera's simple pipeline reaches the RDI nodes first in its breadth-first search, so it has to prefer *_pix entities.",
+    "instance": "Pro1-X SM6115 (VFE 340/TFE): RDI gave stride 5000 for 4000 px RAW10 whatever was asked; v4l2-ctl on msm_vfe0_pix with bytesperline 5120 at 1984x1080 got 5120 and valid frames (2026-11-30).",
+    "confidence": "confirmed",
+    "date": "2026-11-30",
+    "source": "drivers/media/platform/qcom/camss/camss-vfe-340.c vfe_wm_start; device test 2026-11-30"
+   },
+   {
+    "title": "libcamera 0.8 dropped the enum prefix: consumers matching 'CameraLocationFront' lose the front camera",
+    "general": "Upstream 974102049a41 'libcamera: controls: Remove common enum prefix' (in 0.8) renamed enumerator strings everywhere, including what the GStreamer device provider publishes: api.libcamera.Location is now 'Front'/'Back'/'External' instead of 'CameraLocationFront'/... Any consumer that matches the old strings (a QtMultimedia camerabin patch, scripts, apps) silently treats every camera as unknown position: the SailfishOS camera app then offers no front camera and opens whichever comes first. Accept both spellings when moving to 0.8.",
+    "instance": "Pro1-X 2026-12-02: jolla-camera showed only the selfie camera with libcamera 0.8.0; 0.7.2 switched fine; port qtmultimedia patch 0020 accepts both, tested in the app.",
+    "confidence": "confirmed",
+    "date": "2026-12-02",
+    "source": "libcamera git 974102049a41; port repo qtmultimedia 0020"
    }
   ],
   "autofocus": [
@@ -231,6 +271,14 @@
     "title": "libipa contrast AF on the soft ISP: brightness-coupled sharpness, full rescans from 0, low-light mislock",
     "general": "The soft ISP's sharpness value is a variance and scales with brightness squared, so a 15 % exposure change crosses a 30 % refocus threshold on an unchanged scene, and libipa's reference ratchets up; divide by the squared mean luminance (keep the value in the thousands: libipa compares integer differences). Every refocus restarts the scan at lens 0 (visible blur, seconds); a local fine scan around the current position first, with a full scan only when the peak lies outside, keeps the picture sharp. Skipping the first measurement(s) after a start, until the exposure is steady, kept a dark scene after a bright start from locking far off (lens 947 instead of ~513, blurred); the log shows only the first measurement skipped in the 12 MP mode, so the cause (inferred) is that measurement, likely taken with the previous scene's exposure. Holding the refocus check during exposure changes was tried and caused cascades of rescans (dropped). Stats every 4th frame at 12 fps photo modes are the speed limit; every 2nd frame for large frames doubles AF measurements.",
     "instance": "Pro1-X IMX582 + DW9800 (port patches/libcamera 0021, 0023-0025): first focus ~5 s -> ~3 s; chart brightness changes: full sweeps to lens 64 -> local refocuses within 465..577; bright->dark start: lens 947, blurred -> 561, sharp; jolla-camera's 1280x960 viewfinder: focus from a dark start 7.0-7.3 s -> 4.0-4.2 s."
+   },
+   {
+    "title": "Software ISP autofocus speed: scan start above the lens's infinity and statistics every second frame",
+    "general": "libipa's contrast AF scans from lens position 0 with one measurement per statistics frame; the software ISP computes CPU statistics every 4th frame below 7 MP. A lens whose infinity sits far above 0 wastes the first coarse steps; a tuning value scanStart lets full scans begin there. Statistics every 2nd frame halve the time per measurement at a moderate CPU cost; the exposure algorithm then also runs twice as often (check AE stability in a medium-bright scene).",
+    "instance": "Pro1-X IMX582/DW9800 2026-12-08 (dark room, 15 fps): first AfStateFocused 4.47 s -> 3.67 s with scanStart 288 (infinity ~400) -> 1.81-1.94 s with stats every 2nd frame; cam CPU 10 -> 15 % of one core, fps unchanged. AE stability pending (daylight). lc-tune 39cbad25, d1e02b1f.",
+    "confidence": "confirmed for the timings; AE stability not yet checked",
+    "date": "2026-12-08",
+    "source": "memeline 2026-12-08 night"
    }
   ],
   "video_encoding": [

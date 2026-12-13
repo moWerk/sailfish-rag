@@ -36,19 +36,19 @@ project, so an agent carries the instructions with it.
 | file | what it holds |
 |---|---|
 | `AGENTS.md` | instructions for an LLM coding agent writing, porting or refactoring a SailfishOS app. The practice from [PRACTICE.md](https://github.com/moWerk/llmgd-specs/blob/main/PRACTICE.md) plus the platform and app findings from this folder, condensed into one file to copy into a project root and fill in at section 0 |
-| `design_guide.json` | the platform's design and UX specification in 25 sections: principles, the five system views, gestures, navigation, Theme as the single style source, the colour signal, Jolla's own list of porting pitfalls, 85 Silica component names, app and system icons, ambience, Jolla's Definition of Done, one credited community guide, and a derived refactor checklist |
+| `design_guide.json` | the platform's design and UX specification in 26 sections: principles, the five system views, gestures, navigation, Theme as the single style source, the colour signal, Jolla's own list of porting pitfalls, 85 Silica component names, app and system icons, ambience, Jolla's Definition of Done, one credited community guide, the loading-indicator convention read from Jolla's own apps, and a derived refactor checklist |
 | `system_icons.json` | 717 platform theme icon names by size class, so a session can check that a name exists instead of inventing one. All 717 resolved on a 5.1.0.11 device |
-| `app_development.json` | what porting a QML app actually took: Qt 5.6 gaps, the logging trap, the project skeleton, cover, icons, Harbour store rules, tall-screen layout, audio capture, sensors through the Camera permission, the sensorfw step counter, and the app-lifecycle set: a windowless background service, the lipstick crash on window teardown, sailjail permission changes, the share target path, notification counts, and store validation |
-| `mainline_porting.json` | SailfishOS on a mainline kernel: what the ecosystem already provides, the ngfd, PulseAudio, mce and oFono traps with their fixes, and the device-feature work on top: fingerprint, camera button, headphone jack, video orientation, the slide keyboard's landscape lock and VoLTE |
+| `app_development.json` | what porting a QML app actually took: Qt 5.6 gaps, the logging trap, the project skeleton, cover, icons, Harbour store rules, tall-screen layout, audio capture, sensors through the Camera permission, the sensorfw step counter, and the app-lifecycle set: a windowless background service, the lipstick crash on window teardown, sailjail permission changes, the share target path, notification counts, store validation, and the app-audio set: VoIP policy, volume keys, ngfd ringtones and background units without applaunchd |
+| `mainline_porting.json` | SailfishOS on a mainline kernel: what the ecosystem already provides, the ngfd, PulseAudio, mce and oFono traps with their fixes, and the device-feature work on top: fingerprint, camera button, headphone jack, video orientation, the slide keyboard's landscape lock, VoLTE, NFC and Waydroid |
 | `pro1x_device_notes.json` | the F(x)tec Pro1-X as a SailfishOS device: the hybris port that exists, installing it from stock Android, the upgrade path, and the state of mainline kernel support for the Pro1 and the Pro1-X |
 
 ## Mainline
 
 This corpus came out of porting SailfishOS 5.2 onto the F(x)tec Pro1-X
 (Qualcomm SM6115) on its own 7.3 kernel, with no vendor kernel, no libhybris
-and no halium. 365 labelled entries across fourteen chapter files, counted as
-the objects that carry a `confidence` field: 292 confirmed, 17 confirmed with a
-stated qualification in the label itself, 30 reported by a named source, 20
+and no halium. 408 labelled entries across fourteen chapter files, counted as
+the objects that carry a `confidence` field: 322 confirmed, 28 confirmed with a
+stated qualification in the label itself, 30 reported by a named source, 22
 inferred, and 6 whose label states a mixed result in its own words instead of
 picking one of those words.
 

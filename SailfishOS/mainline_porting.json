@@ -11,7 +11,8 @@
    "fix": "confirmed working: a file whose name ends in ffmemless.ini sorting after 50- (e.g. 60-<device>-ffmemless.ini) with [ffmemless] supported_effects = 12 names. Files with other names are NOT merged as plugin parameters; NGF_FFMEMLESS_SETTINGS only overrides parameters, not the list.",
    "qt_plugin": "confirmed: qt5-feedback-haptics-ffmemless (priority Normal) bypasses ngfd and uploads 2-3 effects per process into the same 16 slots; HADK and the PinePhone pattern use libngf-qt5-qtfeedback instead.",
    "bus": "confirmed: ngfd owns com.nokia.NonGraphicFeedback1.Backend on the SYSTEM bus; it registers only after its stream-restore/tonegen plugins reach PulseAudio. Test: gdbus call --system --dest com.nokia.NonGraphicFeedback1.Backend --object-path /com/nokia/NonGraphicFeedback1 --method com.nokia.NonGraphicFeedback1.Play feedback_press '@a{sv} {}' (event names from /usr/share/ngfd/events.d, not effect names).",
-   "strength": "confirmed: an FF_RUMBLE play that the kernel accepts can still be unfelt; module parameters of the motor driver (gain/drive) decide. Test the motor with a direct EVIOCSFF upload before blaming the stack."
+   "strength": "confirmed: an FF_RUMBLE play that the kernel accepts can still be unfelt; module parameters of the motor driver (gain/drive) decide. Test the motor with a direct EVIOCSFF upload before blaming the stack.",
+   "default_effect_jam_2026_11_27": "confirmed: an effect name missing from supported_effects falls back to ngfd's default effect, which has no playback time; maliit's feedback_press_weak (touch_weak) without Stop then piles up until no vibration plays (fingerprint unlock, NFC). Keep every effect events.d uses (15 within 16 slots). Pro1-X fix droid-config-qx1050 e4fccda. Same text device-agnostic in Mainline/userspace_sailfishos.json feedback_ngfd."
   },
   "audio_pulseaudio": {
    "stack": "confirmed: PulseAudio 17 + UCM2 + pulseaudio-modules-nemo (parameters, mainvolume, stream-restore) + pulseaudio-policy-enforcement + ohm with policy-settings-common; arm_<device>_default.pa via /etc/sysconfig/pulseaudio CONFIG, xpolicy.conf with card/port names, x-maemo-*.table and /var/lib/nemo-pulseaudio-parameters from the droid-hal-configs template, /etc/ohm/*.ini and ohm-policy.conf (dbus policy) from the same template. The volume keys slider in lipstick needs module-dbus-protocol + mainvolume up before lipstick starts.",
@@ -26,7 +27,9 @@
    "lipstick_waits_on_ofono": "A hung ofono (started on a modem that was not prepared, e.g. after a modem crash during boot) keeps lipstick on a spinner before the lock screen: lipstick's D-Bus calls to ofono time out one after another. Start ofono only once the modem is ready and restart it after a modem restart. Pro1-X 5.2.0.22, 2026-10-29 (port commit 7533a36).",
    "notification_led_multicolor": "mce-plugin-libhybris has no backend for a kernel multicolor LED (one rgb:status device). Pro1-X adds a 'multicolor' backend (port patches/mce-plugin-libhybris, commit 53d590a) selected by [LEDConfigHybris] BackEnd=multicolor, LedDirectory=/sys/class/leds/rgb:status. mce's default pattern colors: calls green, SMS/IM blue, email yellow, notifications cyan, battery full white.",
    "charging_notification_order": "lipstick's BatteryNotifier shows 'Charging' (with sound) when mce's charger_state is on, the battery is not full and the usb-moded target mode is undefined/ask/charging/charger, evaluated 100 ms after the last change. mce's charger_state is on while any charger is online OR the battery reports Charging, and mce coalesces udev events in 50 ms windows. On a mainline port usb-moded can pick a mode within 50 ms of the plug (charging notification suppressed: none on plug-in) and the battery's Discharging can come after usb-moded's 'undefined' on unplug (notification and sound on the unplug). Fixes: usb-moded -m <ms> cable connection delay via USB_MODED_HW_ADAPTATION_ARGS in /var/lib/environment/usb-moded/*.conf (hybris gets the delay from Android gadget enumeration; an XA2 runs without -m), and a battery driver that reports Discharging before the charger supply's offline event. Pro1-X 5.2.0.22, 2026-10-29, port commit d5693f7. Diagnose with dbus-monitor on com.meego.usb_moded and com.nokia.mce.signal plus udevadm monitor --kernel.",
-   "low_power_mode_display": "mce's low power mode (mcetool -E enabled; --blank-screen-lpm only from a lit display; LPM UI triggering default from-pocket; blank-from-lpm-on timeout) works on a mainline port with lipstick's LPM view: on the Pro1-X it showed the LPM clock for the timeout after the display blanked, then black; not after a power-key blank. It is a short 'glance' view, not an always-on display: with a video-mode DSI panel the SoC must keep feeding frames, so a permanent display prevents suspend. An AOD would need panel self-refresh/command mode. Evaluated and switched off again by moWerk, 2026-10-30."
+   "low_power_mode_display": "mce's low power mode (mcetool -E enabled; --blank-screen-lpm only from a lit display; LPM UI triggering default from-pocket; blank-from-lpm-on timeout) works on a mainline port with lipstick's LPM view: on the Pro1-X it showed the LPM clock for the timeout after the display blanked, then black; not after a power-key blank. It is a short 'glance' view, not an always-on display: with a video-mode DSI panel the SoC must keep feeding frames, so a permanent display prevents suspend. An AOD would need panel self-refresh/command mode. Evaluated and switched off again by moWerk, 2026-10-30.",
+   "headset_mic_profiles_2026_11_29": "confirmed: Mic and Headset on one capture PCM live in separate PulseAudio 17 card profiles; the xpolicy must switch card profiles ([card] sections), a port switch on the Mic source breaks every recording ('Bad state'). Headset mic on WCD937x is SWR_MIC0 on mainline (DT route TX SWR_INPUT0 <- ADC2_OUTPUT). Pro1-X: linux-pro1x ef97f2b55, droid-config-qx1050 0ad0225/6fc0ddb. Details in Mainline/audio.json.",
+   "headphone_pop_2026_11_30": "confirmed: the pop at stream start and at PulseAudio's idle suspend on a WCD937x is the codec driver switching the headphone PA outside the SoundWire stream; fixed in the kernel (linux-pro1x 20eba939c, port of Jonathan Marek's wcd938x fix), no PulseAudio change needed. Details in Mainline/audio.json."
   },
   "mce": {
    "keyboard_backlight": "confirmed (mce 1.116.5): 'Keyboard backlight: disabled' in mcetool is the LED's current state, not a setting; [KeyPad] BrightnessDirectory points at the LED dir; it turns on with slide open + display on. The 1.119 keypad rewrite (BinaryBrightnessFile, dconf enable) is not in SFOS 5.1.",
@@ -59,7 +62,8 @@
    "gst_v4l2_probe": "confirmed: Jolla builds gstreamer1.0-plugins-good with -Dv4l2-probe=false, which compiles out v4l2h264enc/v4l2h264dec registration even when /dev/videoN is a working encoder. Rebuild the package with v4l2-probe=true (Version 1.26.11+git1, Release above 1.14.2.jolla).",
    "venus_sm6115": "confirmed: SM6115/QCM2290 Venus (AR50LT) binds the gen1 venus driver via the qcom,qcm2290-venus fallback (Linux 7.1 + the 2026 sm6115 venus DT node). The driver requires firmware >= 6.0.55 (encoder needs secure buffers below 6.0.54); the Pro1-X vendor image is 6.0.49 and fails with -EINVAL. linux-firmware qcom/venus-6.0/venus.mbn (6.0-00055) loads on the Pro1-X. Result: 1080p30 H.264 in hardware, about 30 fps including a CPU videoconvert to NV12.",
    "video_size": "confirmed: jolla-camera picks the largest size of the chosen aspect ratio; per-mode videoResolution keys are ignored. /apps/jolla-camera/maxVideoResolution='WxH' (dconf, read in cameraconfigs.cpp) caps it, e.g. 1920x1080 for a 1080p encoder.",
-   "orientation": "confirmed: libcamera's Rotation property equals QCameraInfo::orientation (Qt: sensor top at screen right = 270; Android: 90; libcamera's Android HAL uses 360 - Rotation). jolla-camera does not rotate its VideoOutput; the hybris video texture backend rotates by droidcamsrc's image-orientation tag. With Qt's default renderer the viewfinder is unrotated unless qtmultimedia adds the camera orientation (Pro1-X port patch 0007; not yet verified in the app as of 2026-10-25 03:00)."
+   "orientation": "confirmed: libcamera's Rotation property equals QCameraInfo::orientation (Qt: sensor top at screen right = 270; Android: 90; libcamera's Android HAL uses 360 - Rotation). jolla-camera does not rotate its VideoOutput; the hybris video texture backend rotates by droidcamsrc's image-orientation tag. With Qt's default renderer the viewfinder is unrotated unless qtmultimedia adds the camera orientation (Pro1-X port patch 0007; not yet verified in the app as of 2026-10-25 03:00).",
+   "qtmultimedia_playbin3_2026_11_30": "confirmed: the v4l qtmultimedia fork (mlehtima) lacks Jolla's 9d789544 (playbin3); without it QGstreamerPlayerControl's pause-at-<100 % buffering logic makes internet radio stutter (Sailwave, 256/320 kbit/s). Pro1-X: port patches/qtmultimedia/0018. Details in Mainline/userspace_sailfishos.json media_playback."
   },
   "own_kernel_tree": {
    "why": "confirmed (moWerk 2026-10-26): leave NixOS behind; the port gets its own clean mainline base, camera and sensors are fixed on it rather than on 7.1 and then rebased.",
@@ -199,6 +203,280 @@
    "confidence": "confirmed",
    "date": "2026-11-24",
    "owner": "memeline"
+  },
+  "nfc_pro1x_2026_11_25": {
+   "note": "Pro1-X NFC: the stock and LineageOS libnfc-nxp.conf select NXP_EXT_TVDD_CFG=0x01, but the board's PN557 transmitter needs config 0x02 (external 5 V DC-DC requested by TX_PWR_REQ): with 0x01 it only senses fields, with 0x02 stock Android reads cards (confirmed 2026-11-25, also seen by kabouik). Native SFOS: memeline's nfcd-nxp-i2c-plugin (i2c-dev + GPIO uAPI, replay of the stock HAL init with TVDD config 2, NCI 2.0 RF_DISCOVER filter for libncicore's RFU mode 0x05). General record: Mainline/userspace_sailfishos.json nfc.",
+   "confidence": "confirmed",
+   "date": "2026-11-25",
+   "owner": "memeline"
+  },
+  "camera_zero_copy_2026_12_01": {
+   "note": "Duplicate of Mainline/camera.json entries of 2026-12-01 (memeline). SailfishOS side: jolla-camera/camerabin run through libcamerasrc; the gain applies to viewfinder and video.",
+   "entries": [
+    {
+     "title": "A requested stride never reaches a multi-planar capture node in libcamera's simple pipeline (planesCount 0)",
+     "general": "The simple pipeline puts the software ISP's preferred input stride into captureFormat.planes[0].bpl but leaves planesCount at 0, so V4L2VideoDevice sends num_planes = 0 on a multi-planar node and a driver that reads the caller's bytesperline only for the named planes (Qualcomm CAMSS __video_try_fmt) returns its default. Symptom: 'Input buffer stride ignored by the driver. Requested X, got Y' although v4l2-ctl with bytesperline=X on the same node is honoured. Fix: set planesCount = 1 when a stride is requested. Also align the requested stride to lcm(64, pixel group bytes): drivers round to whole packed groups (5 bytes for RAW10), so 4096 becomes 4100 and loses the 64-byte pitch EGL DMABuf import needs.",
+     "instance": "Pro1-X (SM6115 CAMSS, IMX582 RAW10), libcamera 0.8.0 rebase 2026-12-01: with both fixes the VFE PIX node (msm_vfe0_video3) kept stride 2560 for 1984 px, eglCreateImageKHR succeeded and the GPU debayer took 21.0 instead of 26.0 ms per frame at 1440x1080 output (9 % less at 1920x1080).",
+     "confidence": "confirmed",
+     "date": "2026-12-01",
+     "source": "device measurements 2026-12-01 00:00; libcamera commits on the port's rebase-08 branch (pipeline: simple: Pass the requested stride to multi-planar video nodes; debayer_egl: Ask for an input stride the capture driver keeps)"
+    },
+    {
+     "title": "CAMSS RDI write masters ignore the stride; only the VFE PIX path is line based",
+     "general": "On Qualcomm CAMSS the RDI outputs are written in frame mode (bus client with MODE_FRAME, image config 0xffff), so any requested bytesperline is ignored and the buffer pitch is width*bpp/8. The PIX output is line based and honours bytesperline. A GPU consumer that needs an aligned pitch (EGL DMABuf import) therefore needs the PIX node; libcamera's simple pipeline reaches the RDI nodes first in its breadth-first search, so it has to prefer *_pix entities.",
+     "instance": "Pro1-X SM6115 (VFE 340/TFE): RDI gave stride 5000 for 4000 px RAW10 whatever was asked; v4l2-ctl on msm_vfe0_pix with bytesperline 5120 at 1984x1080 got 5120 and valid frames (2026-11-30).",
+     "confidence": "confirmed",
+     "date": "2026-11-30",
+     "source": "drivers/media/platform/qcom/camss/camss-vfe-340.c vfe_wm_start; device test 2026-11-30"
+    },
+    {
+     "title": "A sensor driver's PIXEL_RATE must be the CSI-2 rate, or CAMSS refuses the PIX path",
+     "general": "V4L2 defines V4L2_CID_PIXEL_RATE for CSI-2 sensors as link frequency * 2 * lanes / bits per pixel. A driver that reports its internal pixel clock (HTS*VTS*fps) instead overstates it; CAMSS sizes the VFE clock from it, and the PIX path needs one clock per pixel (the RDI paths divide by 64/bpp and never notice), so a full-resolution mode fails with 'Pixel clock is too high for VFE' / STREAMON -EINVAL. Fix the rate and express HBLANK (hts) in the same units so line time and frame rate stay unchanged.",
+     "instance": "Pro1-X IMX582 (own driver): 576 MHz reported for 4000x3000, CSI-2 rate 456.8 MHz*2*4/10 = 365.44 MHz; with CAMSS's 5 % margin 605 MHz exceeded the SM6115 VFE maximum 460.8 MHz, 384 MHz does not. hts 7872 -> 4994 and 3040 -> 2166 keep 24.01 and 92.0 fps within 0.01 %. Kernel commit 'media: i2c: imx582: Report the CSI-2 pixel rate' on linux-pro1x sfos-7.3-k6, booted 2026-12-01 01:33: 4000x3000 streams over the PIX node (stride 5120, zero-copy EGL import), no clock error.",
+     "confidence": "confirmed",
+     "date": "2026-12-01",
+     "source": "camss-vfe.c clock check, camss.c CAMSS_CLOCK_MARGIN 105/100; dmesg 2026-11-30 'Pixel clock is too high for VFE'"
+    }
+   ]
+  },
+  "ufs_deadlock_hang_2026_12_02": {
+   "note": "Duplicate of the Mainline/hazards.json crashes entry of 2026-12-02 (memeline). SailfishOS side: the port's /etc/sysctl.d panic settings and qx1050-pstore-save kept the evidence.",
+   "entries": [
+    {
+     "title": "UFS hang on Linux 7.3.0 to 7.3.5: device command vs clock scaling deadlock, then a hung-task panic",
+     "general": "A UFS device management command (for example the periodic ufshcd_rtc_work time update) holds clk_scaling_lock for reading while ufshcd_devfreq_scale has already quiesced the tagset and waits for the lock as writer: the command is never dispatched and never times out, all block I/O stops, and after 120 s the hung-task detector panics (or the phone just freezes). Signature in the pstore log: tasks in I/O wait (jbd2, journald, apps), a writer in ufshcd_devfreq_scale, the owner kworker in ufshcd_rtc_work -> ufshcd_query_attr -> ufshcd_exec_dev_cmd -> blk_execute_rq. Fixed upstream by 2327df6d2a29 'scsi: ufs: core: Fix a deadlock between clock scaling and device commands' (Cc stable; in 7.3.6). Any port on a 7.3 kernel with UFS devfreq should carry it.",
+     "instance": "Pro1-X (SM6115) 2026-11-28 00:57 on 7.3.0-qx1050: hung-task panic after 5.5 h uptime, record kept by ramoops/pstore and the port's pstore saver; the kernel had no stable merges until the 7.3.6 merge (k5, 2026-11-30). A second Pro1-X on a 7.3.0-based kernel bundle had random freezes in the same days (cause not yet confirmed from its logs).",
+     "confidence": "confirmed",
+     "date": "2026-12-02",
+     "source": "pstore record 20261128-005757 on the device; linux-pro1x sfos-7.3-k5 includes stable c378d4fdb6c7"
+    }
+   ]
+  },
+  "kernel_7_4_rebase_2026_12_02": {
+   "note": "Duplicate of two Mainline/kernel.json entries of 2026-12-02 (memeline).",
+   "entries": [
+    {
+     "title": "Linux 7.4: iris claims qcom,qcm2290-venus; keep IRIS off to stay on venus",
+     "general": "From 7.4 the iris video driver also matches the qcom,qcm2290-venus compatible (SM6115/QCM2290), and venus drops that compatible when IRIS is enabled. A config that had VIDEO_QCOM_IRIS=m (harmless on 7.3) silently moves the video node to iris on 7.4. To keep the tested venus path, set '# CONFIG_VIDEO_QCOM_IRIS is not set' in the packaging defconfig, and check after boot which driver owns /dev/video*.",
+     "instance": "Pro1-X rebase onto v7.4-rc5 (2026-12-02, linux-pro1x sfos-7.4): set IRIS off in the build config; not yet booted.",
+     "confidence": "inferred",
+     "date": "2026-12-02",
+     "source": "v7.4-rc5 drivers/media/platform/qcom/{iris,venus} match tables; rebase build log"
+    },
+    {
+     "title": "Linux 7.4 removed the C Android binder",
+     "general": "ANDROID_BINDER_IPC, ANDROID_BINDERFS and BINDER_DEVICES are gone in 7.4; only the Rust binder remains, which needs a Rust toolchain in the kernel build (the SailfishOS SDK has none). A mainline port without hybris does not use binder, but Waydroid or anything on libgbinder does: decide before moving such a port to 7.4.",
+     "instance": "Pro1-X 2026-12-02: no /dev/binder*, no binderfs mount, no binder users on the SailfishOS image (checked); 7.3 had the C binder =y.",
+     "confidence": "confirmed",
+     "date": "2026-12-02",
+     "source": "olddefconfig diff 7.3 k6 vs 7.4-rc5; device check"
+    }
+   ]
+  },
+  "libcamera_08_enum_prefix_2026_12_02": {
+   "note": "Duplicate of the Mainline/camera.json entry of 2026-12-02 (memeline).",
+   "entries": [
+    {
+     "title": "libcamera 0.8 dropped the enum prefix: consumers matching 'CameraLocationFront' lose the front camera",
+     "general": "Upstream 974102049a41 'libcamera: controls: Remove common enum prefix' (in 0.8) renamed enumerator strings everywhere, including what the GStreamer device provider publishes: api.libcamera.Location is now 'Front'/'Back'/'External' instead of 'CameraLocationFront'/... Any consumer that matches the old strings (a QtMultimedia camerabin patch, scripts, apps) silently treats every camera as unknown position: the SailfishOS camera app then offers no front camera and opens whichever comes first. Accept both spellings when moving to 0.8.",
+     "instance": "Pro1-X 2026-12-02: jolla-camera showed only the selfie camera with libcamera 0.8.0; 0.7.2 switched fine; port qtmultimedia patch 0020 accepts both, tested in the app.",
+     "confidence": "confirmed",
+     "date": "2026-12-02",
+     "source": "libcamera git 974102049a41; port repo qtmultimedia 0020"
+    }
+   ]
+  },
+  "wcd937x_clsh_silence_2026_12_02": {
+   "note": "Duplicate of the Mainline/audio.json entry of 2026-12-02 (memeline).",
+   "entries": [
+    {
+     "title": "Switching WCD93xx headphone PAs from mute_stream must be idempotent, or class-H counts go negative and all RX outputs fall silent",
+     "general": "A pop fix that moves the HPH PA switch into the SoundWire DAI mute_stream callback (as in Jonathan Marek's wcd938x/wcd939x series) also counts class-H users (wcd_clsh_ctrl_set_state PRE_DAC / POST_PA). ASoC may call mute_stream(mute=1) more than once per stream end (trigger and hw_free; seen with Linux 7.4, not with 7.3). Every extra mute decrements the wcd-clsh-v2 buck_users/flyback_users below zero; the next power-up stops at 0 and never sets VPOS/VNEG (ANA_RX_SUPPLIES bits 7:6), so speaker (if fed from HPH), earpiece and headphones are all silent until reboot while DSP, RX macro and the whole DAPM path report active. Fix: keep a per-channel PA state and switch only on a change (switch off a PA that is on even if its DAC path is already down). Diagnosis that worked: register snapshot diff silent vs good during the same playback (only ANA_RX_SUPPLIES mattered), then debug prints of the clsh counters.",
+     "instance": "Pro1-X (SM6115, WCD9370) 2026-12-02 on 7.4.0-rc5: silent after a call; ANA_RX_SUPPLIES 0x0d vs 0xcd; counts -1/-2; fix linux-pro1x sfos-7.4 7d6f2ea0dc90, tested by the author (playbacks, headset call, playback after). A first wrong lead (RX macro regcache FLAT vs MAPLE) was ruled out by A/B over several boots: the silence only appears after the triggering sequence, so one reboot between 'silent' and 'works' proves nothing.",
+     "confidence": "confirmed",
+     "date": "2026-12-02",
+     "source": "linux-pro1x sfos-7.4 7d6f2ea0dc90; device snapshots and clsh debug log 2026-12-02"
+    }
+   ]
+  },
+  "connman_mobile_data_switch_2026_12_03": {
+   "note": "Duplicate of the Mainline/userspace_sailfishos.json entry of 2026-12-03 (memeline).",
+   "entries": [
+    {
+     "title": "SailfishOS: 'Refusing to connect mobile data' means the mobile data switch is off (cellular AutoConnect false)",
+     "general": "Jolla's connman sailfish_ofono plugin refuses ofono_network_connect when the cellular service is not autoconnectable: the service's AutoConnect property is what the Settings UI shows as the mobile data on/off switch. A test that connects the cellular service over D-Bus while the switch is off fails with net.connman.Error.Failed (Input/output error) and the journal line 'Refusing to connect mobile data', which looks like a modem or data-path failure but is policy. For headless data tests set AutoConnect true on the cellular service (net.connman.Service.SetProperty), test, and restore the user's value; the service path contains the IMSI, never log it.",
+     "instance": "Pro1-X 2026-12-03 on 7.4.0-rc5: with AutoConnect true the cellular service went online on LTE, stayed online through a forced GSM-only phase and back (ofono 0036 and r4).",
+     "confidence": "confirmed",
+     "date": "2026-12-03",
+     "source": "connman plugins/sailfish_ofono.c ofono_network_connect; device test 2026-12-03 01:14"
+    }
+   ]
+  },
+  "wcn3950_bt_poweroff_2026_12_04": {
+   "note": "Duplicate of the Mainline/kernel.json entry of 2026-12-04 (memeline).",
+   "entries": [
+    {
+     "title": "WCN3950 Bluetooth: power it off for real, and drop the late baud-rate vendor event, or BT fails to start (-84)",
+     "general": "Two upstream gaps on WCN3950 (SM6115/SM4250 phones): qca_power_off() has no WCN3950 case, so Bluetooth off keeps the chip powered (regulators held); and qca_set_speed() drops the baud-rate change vendor event only for WCN3990 (pending: WCN3988), so on WCN3950 the late event is taken as the response to a firmware segment: 'QCA TLV response size mismatch' then 'QCA Failed to request file: qca/cmbtfw12.tlv (-84)' (misleading: the upload failed, not the file lookup). With real power-off every BT on downloads the firmware again, which makes the second bug frequent. Fix: Michael McAllister's pending 'Bluetooth: qca: Power off WCN3950 safely' v4 (+ its unregister/TX prerequisite) and the drop-vendor-event case for WCN3950 (extend Shuai Zhang's WCN3988 patch). Test: repeated on/off through connman D-Bus and check the regulator summary (serial0-0-vddio) is 0 after off.",
+     "instance": "Pro1-X 2026-12-03/04 on 7.4.0-rc5: before, round 3 of quick on/off failed (power-off alone: 2 of 6 failed with the mismatch); with both, 10/10 rounds up, 0 errors, vddio 0 after each off; BT audio to earbuds while streaming over Wi-Fi fine. linux-pro1x sfos-7.4-bt 77e613654609 (backport with three noted adaptations).",
+     "confidence": "confirmed",
+     "date": "2026-12-04",
+     "source": "device tests 2026-12-03/04; drivers/bluetooth/hci_qca.c, btqca.c"
+    }
+   ]
+  },
+  "camera_probe_retry_2026_12_04": {
+   "note": "Duplicate of the Mainline/camera.json entry of 2026-12-04 (memeline).",
+   "entries": [
+    {
+     "title": "Sensor probe fails now and then at boot (CCI timeout, chip id -110): reproduce with bind loops, fix with a chip-id read retry",
+     "general": "Camera sensors that share a rail (here vio on a PMIC LDO) and power up together at boot sometimes miss the first register access after power-up: 'cci master N queue 0 timeout', 'failed to read chip id', probe -110. One in a dozen boots is too rare to chase by rebooting. Reproduce it without a reboot: unbind all camera parts, then write their bus ids to each driver's bind file in parallel (background echos), 20 rounds, count parts left without a driver; then the same one after the other. Parallel binding hits the race far more often (5/20 vs 1/20 here). Fix: retry the chip id read a few times, ~10 ms apart, in the driver's identify function. A userspace bind-retry timer catches the rest but leaves the camera missing until it fires.",
+     "instance": "Pro1-X 7.4.0-rc5: s5k4h7 (front) on CCI master 1, imx582 + dw9800 on master 0, all on vio L7P (PM8008). Before: about 1 in 14 boots, parallel bind loop 5/20, sequential 1/20. With 3 tries 10 ms apart in s5k4h7 and imx582: 0/20 both, 6 first-read timeouts caught. linux-pro1x sfos-7.4 bf442115cc3d. Test script: memeline work/x-cam-race.sh.",
+     "confidence": "confirmed",
+     "date": "2026-12-04",
+     "source": "device test 2026-12-04; drivers/media/i2c/s5k4h7.c, imx582.c"
+    }
+   ]
+  },
+  "adaptation_conversion_2026_12_05": {
+   "note": "Duplicate of the two Mainline/packaging.json entries of 2026-12-05 (memeline).",
+   "entries": [
+    {
+     "title": "Moving a phone from an image-built adaptation (loose files) to the packaged one in place, without a reflash",
+     "general": "A port that started from a hand-built rootfs carries its device adaptation as files no package owns; later updates then copy single files and drift from the packaged reference device. To convert in place: (1) take the reference package set from the repos at HEAD, not from the live reference phone (it carries test leftovers and hand-copied files); (2) rpm --root <copy of the target's rpmdb> -Uvh --test the set: unowned files never conflict, so this shows only real conflicts and missing dependencies; (3) diff every path the packages write against the target rootfs (same / differ / new) and read each boot-relevant difference; (4) read every scriptlet: kernel-adaptation's group setup renumbers existing groups to the Android IDs (check the target's files for the old numeric GIDs), its flash-bootimg oneshot is added only on upgrades, droid-config-bluez5 turns /etc/bluetooth into a link, droid-config adds ssu repos; (5) leave out what writes to a layout the target does not share (img-boot's flash, patterns that pull it, a firmware package whose path is a mount on the reference); (6) back up exactly the paths the packages overwrite (rpm -qpl, existing vs new) so a rollback can restore and remove; (7) boot the target's own boot image once on the reference phone, which has the converted rootfs, before handing it out. Rollback stays partial: the packages remain in the rpm database.",
+     "instance": "Pro1-X 2026-12-04: Dodo's phone (2026-11-19 image-script build, kd6 ramdisk) to the HADK package state, bundle k5. rpm --test: no conflicts, two Jolla deps (obexd helpers via zypper). 501 paths: 412 same, 20 differ, 69 new. Groups input/audio 998/63 -> 1004/1005, no file used the old GIDs. Left out: droid-hal-img-boot, patterns, droid-firmware (rpm failed under the modem_pr vfat mount; files byte-identical anyway). kd6 ramdisk + packaged rootfs booted the reference phone (preinit USER). Published as prerelease pro1x-k5-2026-12-04; the conversion on the target itself still to be reported.",
+     "confidence": "confirmed for the checks and the boot on the reference phone; the conversion on the target is untested",
+     "date": "2026-12-05",
+     "source": "memeline 2026-12-04; port release pro1x-k5-2026-12-04; reports/dodo-vs-x-2026-12-04.md"
+    },
+    {
+     "title": "rpm -V over the own packages finds fixes that were copied by hand and never packaged",
+     "general": "A fix confirmed on the device by copying a file into place looks done, but the next image or a second device will not have it if the package was built before the commit. Run rpm -V over every own package (names from rpm -qa where the release is not the distribution's) and treat every changed file as unpackaged work; rebuild from the repo head and verify again until only timestamps differ. Generated files (modules.alias from depmod) differ by design. Also compare the SDK's copy of the source with the repo head before building: a plain copy in the SDK drifts silently.",
+     "instance": "Pro1-X 2026-12-04: droid-config 202612021811 on the X, rpm -V: rmtfs.service.d/10-qx1050.conf and the usb-moded ini changed by hand; the rmtfs shutdown fix (87f83e7) had been reported as packaged but the SDK copy lacked it. Rebuilt as 202612042056 from the head, rpm -V of all 52 own packages clean except timestamps.",
+     "confidence": "confirmed",
+     "date": "2026-12-05",
+     "source": "memeline 2026-12-04"
+    }
+   ]
+  },
+  "night_2026_12_08": {
+   "note": "Duplicates of the Mainline/ entries of 2026-12-08 (memeline): Rust binder/clang, headset detection, headset key, PulseAudio 14.2.50, AF speed.",
+   "entries": [
+    {
+     "title": "Linux 7.4 dropped the C binder: Rust binder needs CONFIG_RUST, in practice a clang/LLVM kernel build",
+     "general": "fd2bc059ed46 'binder: rm -f binder.c' (7.4 merge window) leaves only ANDROID_BINDER_IPC_RUST (binderfs is part of it, no separate option). CONFIG_RUST needs rustc, rust-src, bindgen and, as the kernel docs say (Rust with GCC 'very experimental'), LLVM=1. A port built with a distribution GCC (Sailfish SDK) has three paths: revert fd2bc059ed46 (+ Kconfig/Makefiles from 7.3, binderfs_rename takes const struct mnt_idmap * in 7.4: builds warning-free with GCC, carried forever), switch the kernel build to clang + Rust (upstream path), or Rust with GCC (experimental). Check `make LLVM=1 rustavailable` first. Test: mount -t binder, BINDER_CTL_ADD on binder-control, BINDER_VERSION ioctl = 8. AppSupport/Waydroid also need SQUASHFS_LZ4 (and XZ/ZSTD).",
+     "instance": "Pro1-X 2026-12-07: linux-pro1x sfos-7.4 with LLVM=1 (clang/LLD 23.1.5, rustc 1.100.1, bindgen 0.73.2) on a second build host: 0 warnings, 1721 modules; health identical to the GCC build (BT 10/10, cameras, venus, audio, fingerprint); with Rust binder binderfs mounts binder/hwbinder/vndbinder, BINDER_VERSION 8. The C-binder revert is kept on branch sfos-7.4-binder (unused).",
+     "confidence": "confirmed",
+     "date": "2026-12-08",
+     "source": "memeline 2026-12-07"
+    },
+    {
+     "title": "Headset not detected for 3-40 s while the speaker plays: false cross connection from speaker amps on the HPH lines, and wcd937x registers a GND/MIC swap without a switch",
+     "general": "wcd-mbhc's correct-plug work reports a cross-connected plug as GND_MIC_SWAP, i.e. removed, until a later detection. The cross-connection check reads the HPH lines' voltage; if speaker amplifiers hang off the HPH outputs and are on, they bias the lines above the threshold. wcd937x also registers swap_gnd_mic although its us-euro GPIO is optional (wcd939x does it only with its mux): without the GPIO the handler toggles nothing and returns true. Fix: register the swap only with the GPIO; without a swap handler ignore the cross connection and let the ADC decide. Debug method: log evdev SW_HEADPHONE_INSERT, `pactl subscribe`, the amp pin switch and its DAPM widget with timestamps (systemd-run units, they survive ssh); /proc/interrupts counts of 'mbhc sw intr'. Never use a looping test player that restarts the stream: it distorts the timing.",
+     "instance": "Pro1-X 2026-12-07: aw87339 amps on HPHL/HPHR_OUT; dmesg 'cross connection found, Plug type 4'; PulseAudio/UCM reacted in 0.3-0.4 s after the kernel report. linux-pro1x sfos-7.4 6de79529ff59; with Sailwave on the speaker the headset takes over at once, removal pauses.",
+     "confidence": "confirmed",
+     "date": "2026-12-08",
+     "source": "memeline 2026-12-07"
+    },
+    {
+     "title": "Headset media button dead on a mainline SailfishOS (eglfs lipstick): give Qt's evdev keyboard the droid.qmap keymap",
+     "general": "The jack driver reports the button as KEY_MEDIA (upstream qcom common.c). SailfishOS handles it as Qt::Key_ToggleCallHangup (MprisManagerControls: 1x play/pause, 2x next, 3x previous; lock screen OngoingCall: toggle call) and also Key_MediaTogglePlayPause. Lipstick on eglfs runs Qt's built-in evdev keyboard with the default keymap, which has no KEY_MEDIA. droid.qmap (from droid-config, used by hybris ports via a keyboard plugin) maps 226 -> 0x1100007. Set QT_QPA_EVDEV_KEYBOARD_PARAMETERS=keymap=/usr/share/qt5/keymaps/droid.qmap in /var/lib/environment/compositor/*.conf; do not add -plugin evdevkeyboard (eglfs already reads every keyboard, events would double). Hardware keyboard text goes through xkb and is unaffected.",
+     "instance": "Pro1-X 2026-12-07: droid-config e40e026 (compositor/70-qx1050-headset-keymap.conf); moWerk: play/pause and double click next work, HW keyboard fine; call answer untested.",
+     "confidence": "confirmed",
+     "date": "2026-12-08",
+     "source": "memeline 2026-12-07"
+    },
+    {
+     "title": "PulseAudio policy-enforcement 14.2.50 / modules-nemo 14.2.33 on a mainline UCM port: same routing as 14.2.49 / 14.2.32",
+     "general": "14.2.50 forwards port availability to ohm and switches device-state and card-profile notifications to method calls (JB#61377); with ohm 1.11.0 (newest in 5.2.0.22) headset switching works the same. The old versions are in releases.jolla.com 5.1.0.11 (jolla/aarch64/oss), not in 5.2.0.22: fetch them before updating, for a rollback. A/B only with the headset state verified (evdev switch), a first wrong 'regression' came from an unplugged headset.",
+     "instance": "Pro1-X 2026-12-07: A/B with moWerk, identical behaviour; kept 14.2.50/14.2.33.",
+     "confidence": "confirmed",
+     "date": "2026-12-08",
+     "source": "memeline 2026-12-07"
+    },
+    {
+     "title": "Software ISP autofocus speed: scan start above the lens's infinity and statistics every second frame",
+     "general": "libipa's contrast AF scans from lens position 0 with one measurement per statistics frame; the software ISP computes CPU statistics every 4th frame below 7 MP. A lens whose infinity sits far above 0 wastes the first coarse steps; a tuning value scanStart lets full scans begin there. Statistics every 2nd frame halve the time per measurement at a moderate CPU cost; the exposure algorithm then also runs twice as often (check AE stability in a medium-bright scene).",
+     "instance": "Pro1-X IMX582/DW9800 2026-12-08 (dark room, 15 fps): first AfStateFocused 4.47 s -> 3.67 s with scanStart 288 (infinity ~400) -> 1.81-1.94 s with stats every 2nd frame; cam CPU 10 -> 15 % of one core, fps unchanged. AE stability pending (daylight). lc-tune 39cbad25, d1e02b1f.",
+     "confidence": "confirmed for the timings; AE stability not yet checked",
+     "date": "2026-12-08",
+     "source": "memeline 2026-12-08 night"
+    }
+   ]
+  },
+  "packaging_and_video_2026_12_09": {
+   "note": "Duplicates of the Mainline/ entries of 2026-12-09 (memeline).",
+   "entries": [
+    {
+     "title": "Packaging a kernel the SDK cannot build (clang + Rust): host build staged in a stand-in source directory",
+     "general": "When the kernel needs a toolchain the Sailfish SDK lacks (Rust binder: rustc, rust-src, bindgen, LLVM), build it on the host and let kernel-adaptation-simplified package the result unchanged: point source_directory at a directory holding the staged out/arch/<arch>/boot/{Image,Image.gz,dts/...} and lib/modules, plus a Makefile whose targets are all no-ops except modules_install (copies the staged modules to $(INSTALL_MOD_PATH)). Traps: the include runs a plain `make` in %build, so the FIRST rule must be a no-op default goal (otherwise modules_install runs with an empty INSTALL_MOD_PATH and tries /lib/modules); guard modules_install against an empty path; the include copies the defconfig into <source_directory>/arch/<arch>/configs/, so that directory must exist. Record the linux commit as the gitlink and the toolchain versions next to the staged kernel. The SDK package build drops from hours to minutes.",
+     "instance": "Pro1-X 2026-12-08: kernel-adaptation-qx1050 k7.4 068d300, build-kernel-host.sh on a second build host (clang/LLD 23.1.5, rustc 1.100.1, bindgen 0.73.2, 0 warnings, 1721 modules), SDK build 3 min; boot image verified (clang banner, rust_binder); booted on the X and in Dodo's kd6 layout (k7). CAVEAT 2026-12-09: binderfs mounts and BINDER_VERSION answers 8, but every mmap of a binder device fails with EINVAL, cause: bindgen task_struct layout (CONFIG_SCHEDSTATS=n), fixed in 0.6.rc5 (see the kernel build entry of 2026-12-09); a binder check needs an mmap test, not only a binderfs mount.",
+     "confidence": "confirmed",
+     "date": "2026-12-09",
+     "source": "memeline 2026-12-08"
+    },
+    {
+     "title": "Rotated phone videos on a native (non-hybris) SFOS: turn them in VideoOutput on the GPU, not with videoflip",
+     "general": "On hybris the video texture backend (droideglsink) applies the stream's image-orientation tag. With Qt's own renderer (mainline) the tag is ignored. A playbin video-filter 'videoconvert ! videoflip video-direction=auto' fixes the picture but rotates every frame on the CPU after software decoding (Qt's sink takes no DMABuf), which heats the SoC until playback drops to a few fps after minutes. Instead read the player's 'image-orientation' metadata (QtMultimedia passes unmapped GStreamer tags through under their own key) in QDeclarativeVideoOutput and apply it as a source transform (the same mechanism as the camera orientation). Direction: the tag is the clockwise rotation, the transform counts counter-clockwise (use 360 - N); the Gallery thumbnail comes from another path and is a misleading check. Headless verification: VideoOutput.contentRect becomes portrait; render fps can only be measured with the device unlocked (the lock screen covers the window).",
+     "instance": "Pro1-X 2026-12-08: QtMultimedia 0021/0023 (Release 24) replace 0015; load 17-20 % -> 14 %, big cores off max clock, 3 C cooler; moWerk: upright and smooth in the Gallery. Also 0022: the playbin3 resolution probe read event and buffer on every call (GStreamer-CRITICAL per frame).",
+     "confidence": "confirmed",
+     "date": "2026-12-09",
+     "source": "memeline 2026-12-08, Dodo's report"
+    },
+    {
+     "title": "Rust in the kernel: bindgen can get a struct layout wrong without any build error; check sizes against C (Rust binder mmap EINVAL)",
+     "general": "An empty C struct with an alignment attribute (e.g. `struct sched_statistics { #ifdef CONFIG_SCHEDSTATS ... #endif } ____cacheline_aligned;` with SCHEDSTATS off) is generated by bindgen as an empty Rust struct WITHOUT the alignment. Every struct embedding it (task_struct) then has a different layout in Rust than in C: fields after it are read at wrong offsets, silently. Symptom with the Rust binder (the only binder since Linux 7.4): open and BINDER_VERSION work, but every mmap of a binder device returns EINVAL (register_with_vma compares current->mm, read at the wrong offset, with vma->vm_mm), so Android/Waydroid/AppSupport abort with 'unable to mmap transaction memory'. Diagnose: reproduce with a plain process (python os.open + mmap.mmap(fd, 1040384, MAP_PRIVATE|MAP_NORESERVE, PROT_READ)); find which check fires (pr_warn with values); compute offsetof() with the build's C flags (from kernel/.fork.o.cmd, -S) and core::mem::offset_of! through the build's bindings crate (rust/.kernel.o.cmd with RUSTC_BOOTSTRAP=1). Fix for a device config: enable the option that makes the struct non-empty (CONFIG_SCHEDSTATS=y, run-time off by default). Guard: compare size and alignment of every generated binding type with C after each build (2531 types checked in a 7.4 arm64 build; only sched_statistics and task_struct differed). A binder check must include an mmap, not only a binderfs mount and BINDER_VERSION.",
+     "instance": "Pro1-X 2026-12-09: kernel 7.4.0-rc5, clang 23.1.5 / rustc 1.100.1 / bindgen 0.73.2; C mm at 1208 vs Rust 1168, task_struct 4160 vs 4096. kernel-adaptation-qx1050 k7.4 de8a032 (0.6.rc5, check-rust-layout.py as a build gate). After the fix Waydroid 1.4.3 (Chum, LineageOS 20) boots and Firefox 162 runs. Waydroid traps: the dnsmasq dependency enables a system dnsmasq on 0.0.0.0:53 from the next reboot on, which makes waydroid-net fail (disable it); Waydroid freezes the container while the screen is off.",
+     "confidence": "confirmed",
+     "date": "2026-12-09",
+     "source": "memeline 2026-12-09"
+    }
+   ]
+  },
+  "waydroid_and_proof_2026_12_13": {
+   "note": "Duplicates of the Mainline/ entries of 2026-12-13 (memeline): userspace_sailfishos.json waydroid, method.json debugging.",
+   "entries": [
+    {
+     "title": "Waydroid on a native (non-hybris) SailfishOS: install path and the dnsmasq trap",
+     "general": "Waydroid 1.4.3 from Chum with waydroid-gbinder-config-mainline (binder, vndbinder, hwbinder over binderfs; the kernel needs a working Rust or C binder, check with a real mmap, not only a binderfs mount). The dnsmasq package it pulls in enables a system dnsmasq.service that listens on 0.0.0.0:53 from the next boot on; waydroid-net.sh then fails ('failed to create listening socket for 192.168.240.1: Address already in use') and the session never starts. Disable the system service: systemctl disable --now dnsmasq (Waydroid starts its own). 'waydroid init -s VANILLA' downloads LineageOS 20 (about 1.1 GB). The first start takes about 30 s to the LineageOS logo.",
+     "instance": "Pro1-X mainline SFOS 5.2, kernel 7.4.0-0.6.rc5: first session failed only after the reboot that activated dnsmasq; with it disabled Android booted (boot_completed=1, network, Mesa EGL + minigbm). Add-on with the install/check/remove scripts: release pro1x-waydroid-2026-12-12.",
+     "confidence": "confirmed",
+     "date": "2026-12-13",
+     "source": "memeline 2026-12-12/13"
+    },
+    {
+     "title": "Waydroid UI size: the default density is far too small on a high-dpi phone; set ro.sf.lcd_density, and beware of wm density overrides",
+     "general": "Waydroid picks the density itself (180 on a 1080x2160 5.99 inch panel, UI about 2.5 times too small). Persistent fix: ro.sf.lcd_density = <dpi> in the [properties] section of /var/lib/waydroid/waydroid.cfg, then 'waydroid upgrade --offline' (container stopped) writes it into Android's base properties; takes effect at the next Waydroid start. A live test with 'wm density N' inside the container is NOT temporary: Android stores the override across restarts and it wins over the property; remove it with 'wm density reset' (check: no 'Override density' line).",
+     "instance": "Pro1-X: 480 judged right by the owner (420 a bit small); a leftover wm override of 420 first hid the stored 480. set-density.sh in the Waydroid add-on.",
+     "confidence": "confirmed",
+     "date": "2026-12-13",
+     "source": "memeline 2026-12-12/13"
+    },
+    {
+     "title": "Waydroid package traps: data lives under /home, the container freezes with the screen off, installs need the container awake",
+     "general": "The waydroid package ships /var/lib/waydroid as a symlink to ~: deleting /var/lib/waydroid removes only the link, the images and Android data stay (a 'clean' reinstall then silently skips init). Delete ~ itself. Waydroid freezes the LXC container while the display is off (suspend_action = freeze), so lxc-attach commands and 'waydroid app install' run against a frozen Android when the phone is locked: lxc-unfreeze first, or install with the screen on. APKs: 'waydroid app install <file>' as the user with a running session; Firefox's arm64 APK from archive.mozilla.org works. A hardware (slide) keyboard did not reach Android apps on the Pro1-X (touch works): open.",
+     "instance": "Pro1-X 2026-12-12/13: first clean-install test passed falsely because of the /home link; Firefox 162 install hit a frozen container once.",
+     "confidence": "confirmed",
+     "date": "2026-12-13",
+     "source": "memeline 2026-12-12/13"
+    },
+    {
+     "title": "Prove an event you cannot capture by the code path that waits for it",
+     "general": "When a tool cannot show an event (here: a Bluetooth vendor event that the driver drops before the HCI core, so btmon never sees it), use the driver's own wait as the instrument: if a fixed version waits for the event with a timeout and fails loudly without it (qca_set_speed: wait_for_completion_timeout 100 ms, completed only by an HCI_EV_VENDOR while the drop flag is set, else 'Failed to change controller baudrate' and -ETIMEDOUT), then N clean runs through that path are N observations of the event. Check that the path really ran each time (here: a firmware download per power-on in the journal, and the operating speed set from max-speed before the download).",
+     "instance": "Pro1-X WCN3950, kernel 0.6.rc5: 20 of 20 power-ons with firmware download, 0 baudrate timeouts, so the late vendor event arrived every time; the patch text changed from 'inferred' to measured (2026-12-12).",
+     "confidence": "confirmed",
+     "date": "2026-12-13",
+     "source": "memeline 2026-12-12/13"
+    },
+    {
+     "title": "After suspends, dmesg timestamps and /proc/uptime diverge: filter kernel logs by wall clock",
+     "general": "printk timestamps stop while the system is suspended, /proc/uptime (CLOCK_BOOTTIME) keeps counting. A per-round filter like 'dmesg lines newer than the uptime at the start' silently drops every new line after a few days with sleeps. Use the journal with wall-clock times (journalctl -k --since @<epoch>) or count lines instead.",
+     "instance": "Pro1-X after 3 days up: a 20-round Bluetooth test first reported 0 firmware downloads per round; the journal showed one every 12 s.",
+     "confidence": "confirmed",
+     "date": "2026-12-13",
+     "source": "memeline 2026-12-12/13"
+    }
+   ]
   }
  }
 }

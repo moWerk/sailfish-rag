@@ -218,7 +218,14 @@ so treat them as the release they name.
 - **Translations** use `qsTrId()` with `//%` source text. The `translations/` directory must
   exist before the first build and the generated `.ts` is committed, or the app shows raw ids.
   The release step drops untranslated strings unless the unfinished ones are kept, which is the
-  same symptom from the other end: raw ids on a device with no translation yet.
+  same symptom from the other end: raw ids on a device with no translation yet. Keeping them
+  (`sailfishapp_i18n_unfinished`) also ships every unfinished entry of every listed `.ts`, so
+  an unreviewed draft translation must not be in `TRANSLATIONS` at all.
+- **Give translators context.** A string that is inserted into another one (`"%1 did not work."`)
+  says so in its `//:` note, with the whole sentence; a made-up name that must stay untranslated
+  says that too. Every counted text is a plural (`qsTrId(id, n)`), once per id. Before drafting a
+  language, settle its terms, quoting and sentence length on a sample of about fifty strings:
+  rules decided in the middle of a review cost a second full pass.
 - **Store rules bite early.** The Harbour validator allows a fixed permission list, and
   `Sensors` is not on it: sandboxed without it, an accelerometer reports as connected and reads
   zero, so a tilt-controlled app cannot be a Jolla Store app. Haptics through the platform's
@@ -234,6 +241,34 @@ so treat them as the release they name.
   thing to schedule with the author rather than to run at night.
 - **Animation is paced by the render thread.** Move items with `Animator` types rather than a
   JavaScript timer, and do not animate a font's pixel size when scaling will do.
+- **Your test phones hide missing dependencies.** A package that earlier work installed makes a
+  missing `Requires` invisible until a user's phone lacks it. The real case: a windowless
+  process (`QT_QPA_PLATFORM=minimal`, for a background or D-Bus-activated part) needs
+  `qt5-plugin-platform-minimal`, which not every image carries; without it the process aborts
+  at once (exit 134) and a D-Bus activation reports only "exited with status 134". To see why an
+  activation fails, run the service file's `Exec` line by hand in a terminal.
+
+Measured on 5.2.0.22 (Jolla C2, Jolla Phone 2026), December 2026:
+
+- **Sailfish Secrets with a device-lock collection asks the system's security prompt** at the
+  first read after the secrets daemon starts. If that prompt service is not running, the read
+  fails at once with an authentication error and no dialog. Never treat a failed read as a lost
+  key: retry with a backoff, and again when the phone is unlocked or the app comes to the front.
+- **An app's call audio never gets the system's call volume.** That volume class belongs to
+  cellular calls; a stream in role `phone` ignores the volume keys. Qt Multimedia objects
+  (`SoundEffect`, `Audio`, `MediaPlayer`), merely created, move all of the app's streams into the
+  policy group `player` for the rest of its run, where an alarm or a ringing call mutes them.
+  Use ngfd for ringtones and notification sounds, and GStreamer for sounds that must stay in a
+  call's group. The mechanics and a working volume-key route are in `app_development.json`.
+- **Silica and Qt details that cost a debugging round each:** the date picker returns the picked
+  day at 12:00, so "today" is later than now before noon; while a text field in a list has
+  focus, Silica's auto-scroll replaces the list's own `onHeightChanged`, so put height logic in
+  a `Connections`; `Qt.openUrlExternally` returns true for any file and shows the system's
+  "Open with" chooser; `Sailfish.Ambience`'s `ToneModel` logs a database "out of memory" error
+  in the sandbox, so create it only when it is needed.
+- **The Sailfish Browser keeps its own trust store**, apart from the system's, and some web
+  login pages need JavaScript it lacks. Test a browser login on the device, not only on the
+  desktop.
 
 ## 8. Writing it down
 
@@ -320,7 +355,9 @@ In this repository, all public:
 - [`SailfishOS/system_icons.json`](https://github.com/moWerk/sailfish-rag/blob/main/SailfishOS/system_icons.json)
   717 theme icon names by size class, all of them resolved on a 5.1.0.11 device.
 - [`SailfishOS/app_development.json`](https://github.com/moWerk/sailfish-rag/blob/main/SailfishOS/app_development.json)
-  the measured app-side findings behind section 7.
+  the measured app-side findings behind section 7, among them Sailfish Secrets, the audio
+  policy and the volume keys, ngfd, background units and D-Bus activation, UnifiedPush,
+  WebRTC with GStreamer, Element Call in the WebView, and matrix-sdk on the device.
 - [`Mainline/`](https://github.com/moWerk/sailfish-rag/tree/main/Mainline) the hardware side,
   if the app work sits on a port.
 

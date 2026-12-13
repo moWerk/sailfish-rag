@@ -476,6 +476,17 @@
    "theme_pixel_values": "Deliberately absent. They scale per device and belong to a measurement on a device, with the release noted."
   },
   "cross_references": "app_development.json holds the measured app side of the same ground: Qt 5.6 gaps, the cover implementation on a C2, launcher icon packaging sizes, fonts, translations, the Harbour store rules and the smooth animation finding. system_icons.json holds the 717 platform icon names. Read those for what was confirmed on hardware; read this file for what the platform's own documentation specifies.",
-  "confidence": "vendor_doc for the Jolla material, community_doc for the VerdandiTeam entry, inferred for porting_replacements and refactor_checklist. Nothing here is confirmed: no claim in this file was checked on a device."
+  "confidence": "vendor_doc for the Jolla material, community_doc for the VerdandiTeam entry, inferred for porting_replacements and refactor_checklist. Nothing here is confirmed: no claim in this file was checked on a device.",
+  "loading_indicators": {
+   "attribution": "Read from Jolla's own app sources on a Jolla C2, SFOS 5.2.0.22, 2026-11-27; the convention chosen for Rustrx by its author",
+   "what_jolla_apps_do": {
+    "jolla-messages": "no indicator while history loads",
+    "jolla-email": "PullDownMenu / PushUpMenu with busy: true, the pulsing pulley bar at the content edge, no spinner",
+    "gallery_and_file_manager": "BusyIndicator size ExtraSmall in PageHeader.extraContent (com/jolla/gallery/extensions PhotoGridPage.qml:40, AlbumsPage.qml:83, UsersPage.qml:33; Sailfish/FileManager/DirectoryPage.qml:218)",
+    "voicecall_call_history": "a Large BusyIndicator only while the list is still empty (CallHistoryView.qml:377)"
+   },
+   "the_rule": "Never put a spinner over content the user is reading. Loading more of a list shows busy at the edge where the new items will appear: a busy pulley (busy: true) where the list has one, else a Small BusyIndicator in the list's header or footer at that edge. A large centred BusyIndicator only while the page has nothing to show yet.",
+   "flickable_ends_are_geometric": "Flickable.atYBeginning is the top and atYEnd the bottom regardless of verticalLayoutDirection: in a bottom-to-top chat list the oldest messages are at atYBeginning. Mixing them up made Rustrx page old history whenever its push-up menu opened (issue #3, a visible bounce)."
+  }
  }
 }

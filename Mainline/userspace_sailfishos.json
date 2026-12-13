@@ -65,6 +65,30 @@
         "confidence": "confirmed",
         "date": "2026-10-27",
         "source": "rpm -qf / --whatrequires on Jolla C2 5.2; port commit 6ac21e8"
+      },
+      {
+        "title": "SailfishOS: 'Refusing to connect mobile data' means the mobile data switch is off (cellular AutoConnect false)",
+        "general": "Jolla's connman sailfish_ofono plugin refuses ofono_network_connect when the cellular service is not autoconnectable: the service's AutoConnect property is what the Settings UI shows as the mobile data on/off switch. A test that connects the cellular service over D-Bus while the switch is off fails with net.connman.Error.Failed (Input/output error) and the journal line 'Refusing to connect mobile data', which looks like a modem or data-path failure but is policy. For headless data tests set AutoConnect true on the cellular service (net.connman.Service.SetProperty), test, and restore the user's value; the service path contains the IMSI, never log it.",
+        "instance": "Pro1-X 2026-12-03 on 7.4.0-rc5: with AutoConnect true the cellular service went online on LTE, stayed online through a forced GSM-only phase and back (ofono 0036 and r4).",
+        "confidence": "confirmed",
+        "date": "2026-12-03",
+        "source": "connman plugins/sailfish_ofono.c ofono_network_connect; device test 2026-12-03 01:14"
+      },
+      {
+        "title": "Headset media button dead on a mainline SailfishOS (eglfs lipstick): give Qt's evdev keyboard the droid.qmap keymap",
+        "general": "The jack driver reports the button as KEY_MEDIA (upstream qcom common.c). SailfishOS handles it as Qt::Key_ToggleCallHangup (MprisManagerControls: 1x play/pause, 2x next, 3x previous; lock screen OngoingCall: toggle call) and also Key_MediaTogglePlayPause. Lipstick on eglfs runs Qt's built-in evdev keyboard with the default keymap, which has no KEY_MEDIA. droid.qmap (from droid-config, used by hybris ports via a keyboard plugin) maps 226 -> 0x1100007. Set QT_QPA_EVDEV_KEYBOARD_PARAMETERS=keymap=/usr/share/qt5/keymaps/droid.qmap in /var/lib/environment/compositor/*.conf; do not add -plugin evdevkeyboard (eglfs already reads every keyboard, events would double). Hardware keyboard text goes through xkb and is unaffected.",
+        "instance": "Pro1-X 2026-12-07: droid-config e40e026 (compositor/70-qx1050-headset-keymap.conf); moWerk: play/pause and double click next work, HW keyboard fine; call answer untested.",
+        "confidence": "confirmed",
+        "date": "2026-12-08",
+        "source": "memeline 2026-12-07"
+      },
+      {
+        "title": "Rotated phone videos on a native (non-hybris) SFOS: turn them in VideoOutput on the GPU, not with videoflip",
+        "general": "On hybris the video texture backend (droideglsink) applies the stream's image-orientation tag. With Qt's own renderer (mainline) the tag is ignored. A playbin video-filter 'videoconvert ! videoflip video-direction=auto' fixes the picture but rotates every frame on the CPU after software decoding (Qt's sink takes no DMABuf), which heats the SoC until playback drops to a few fps after minutes. Instead read the player's 'image-orientation' metadata (QtMultimedia passes unmapped GStreamer tags through under their own key) in QDeclarativeVideoOutput and apply it as a source transform (the same mechanism as the camera orientation). Direction: the tag is the clockwise rotation, the transform counts counter-clockwise (use 360 - N); the Gallery thumbnail comes from another path and is a misleading check. Headless verification: VideoOutput.contentRect becomes portrait; render fps can only be measured with the device unlocked (the lock screen covers the window).",
+        "instance": "Pro1-X 2026-12-08: QtMultimedia 0021/0023 (Release 24) replace 0015; load 17-20 % -> 14 %, big cores off max clock, 3 C cooler; moWerk: upright and smooth in the Gallery. Also 0022: the playbin3 resolution probe read event and buffer on every call (GStreamer-CRITICAL per frame).",
+        "confidence": "confirmed",
+        "date": "2026-12-09",
+        "source": "memeline 2026-12-08, Dodo's report"
       }
     ],
     "audio_policy": [
@@ -133,6 +157,14 @@
         "confidence": "confirmed",
         "date": "2026-10-23",
         "source": "SailfishOS/mainline_porting.json vibration_ngfd.bus; Pro1-X port repo port/notes/research/research-vibration.md"
+      },
+      {
+        "title": "ngfd: every effect an event uses must be in supported_effects, or vibration jams",
+        "general": "ngfd's ffmemless plugin falls back to its default effect for a name missing from supported_effects, and the default effect has no playback time, so ngfd never ends that request. maliit plays feedback_press_weak (effect touch_weak) on every virtual key and sends no Stop: with touch_weak missing the requests pile up (tens per hour) until the vibra resource is jammed and nothing vibrates (fingerprint unlock, NFC), while a restart of ngfd seems to fix it. Diagnose with ngfd's own report when it stops ('N request(s) not stopped') and dbus-monitor on com.nokia.NonGraphicFeedback1.Backend (Play without Stop per sender). List the effects the events in events.d actually use, within the 16 ff-memless slots minus the default. Testing trap: a Play from gdbus or dbus-send is stopped after a few ms because the client disconnects; test with a client that stays connected. 'ffm_setup_effects: invalid parameters' at start only means no NGF_FFMEMLESS_SETTINGS file and is harmless.",
+        "instance": "F(x)tec Pro1-X (AW86224, plain FF_RUMBLE): droid-config-qx1050 e4fccda, 15 effects; 0 open requests after typing, fingerprint and NFC vibration back, 2026-11-27.",
+        "confidence": "confirmed on the device",
+        "date": "2026-11-27",
+        "source": "memeline session, reports/x-survey-2026-11-27/10-fix-progress.md (private)"
       }
     ],
     "mce": [
@@ -241,6 +273,14 @@
         "confidence": "confirmed",
         "date": "2026-10-24",
         "source": "SailfishOS/mainline_porting.json sensors_camera.camera; Pro1-X port repo port/notes/research/research-camera-sink.md"
+      },
+      {
+        "title": "Drop the hybris template's QT_GSTREAMER_CAMERABIN_FLAGS on a libcamera port",
+        "general": "droid-hal-configs ships /var/lib/environment/nemo/60-multimedia.conf for hybris devices: QT_GSTREAMER_CAMERABIN_SRC=droidcamsrc, QT_GSTREAMER_PLAYBIN_FLAGS=0 and QT_GSTREAMER_CAMERABIN_FLAGS=15. Flags 15 switch off all of camerabin's conversion elements, which droidcamsrc does itself. With libcamerasrc on a native port they cost performance: start the camera app once without these variables (the session environment is read at session start, so launch the binary directly for an A/B test) and compare. Remove the file through droid-config's delete_file.list; it is a template leftover like the ofono noplugin.conf and the ngfd effect list.",
+        "instance": "F(x)tec Pro1-X, libcamera 0.7.2 soft ISP: without the file the viewfinder is smoother, AF noticeably more reliable and video records at about 25-30 fps instead of about 15 (judged by the author, 2026-11-30); droid-config-qx1050 6742dc0.",
+        "confidence": "confirmed on the device",
+        "date": "2026-11-30",
+        "source": "memeline session, reports/x-survey-2026-11-27/10-fix-progress.md (private)"
       }
     ],
     "sensors_sensorfw": [
@@ -429,6 +469,60 @@
         "confidence": "confirmed",
         "date": "2026-11-24",
         "source": "github.com/sailfishos/dsme modules/iphb.c; memeline reports/hadk-restructure/00-night-run-2026-11-24.md"
+      }
+    ],
+    "nfc": [
+      {
+        "title": "Native NFC with nfcd: NCI over I2C from user space, replay the vendor HAL init",
+        "general": "SailfishOS's nfcd runs NCI in user space (libncicore) and only needs an NciHalIo backend, so a native port can drive an NXP controller (PN553/PN557 class) with i2c-dev plus the GPIO character device (VEN, IRQ edge events, firmware pin low) and no kernel NFC driver bound. Three traps: (1) the controller keeps none of its RF tuning across power cycles: replay the Android HAL's commands after CORE_RESET(keep)+CORE_INIT (capture them on stock with NXPLOG_NCIX/NCIR=0x03 in a bind-mounted copy of libnfc-nxp.conf; the NCI snoop in `dumpsys nfc` only shows the stack's side); (2) libncicore requests ActivePollF (0x05), which NCI 2.0 made RFU, and an NCI 2.0 controller rejects the whole RF_DISCOVER_CMD: drop 0x05/0x85; (3) the vendor config itself can be wrong: check the TVDD supply variant (NXP_EXT_TVDD_CFG) when the controller senses an external field (RF_FIELD_INFO, NCI parameter 0x80) but never activates a card. Also: nfcd runs as user nfc (create it before the package, or fix /var/lib/nfcd ownership and reload the D-Bus policy), and SFOS ships 4.4 kernel headers: bundle the GPIO uAPI v2 header.",
+        "instance": "F(x)tec Pro1-X, PN557 fw 12.01.16 at 0x28 on QUP i2c@4a84000, VEN gpio69, IRQ gpio70, FW gpio31: memeline nfcd-nxp-i2c-plugin 0.1-4 (local). The stock 2.1.7 and LineageOS configs select NXP_EXT_TVDD_CFG=0x01 (internal LDO); the board's transmitter needs config 0x02 (5 V DC-DC requested by TX_PWR_REQ). With 0x02 stock Android reads cards (confirmed 2026-11-25); with 0x01 every Pro1-X only receives (kabouik saw the same). Confirmed on SailfishOS 2026-11-26 (HADK image): nfcd activates an ISO-DEP card and exposes /nfc0/tag0; the Pro1-X reads only at a small spot mid-back (millimetres matter), which made several tests look negative.",
+        "confidence": "confirmed",
+        "date": "2026-11-25",
+        "source": "memeline reports/nfc/00-nfc-bringup-2026-11-24.md"
+      },
+      {
+        "title": "NXP NFC on a Pro1-X class board: TVDD config 2, and low-power card detection against the polling tick",
+        "general": "If an NXP controller senses a reader's field but never activates a card, check the transmitter supply before calling it a hardware fault: a board whose TX runs from an external 5 V DC-DC needs the TVDD configuration that asserts TX_PWR_REQ (libnfc-nxp.conf NXP_EXT_TVDD_CFG, config 2 'use DCDC'); the internal TxLDO setting leaves the field unpowered. Once the field works, every discovery cycle is a current pulse that can tick on wired headphones; the NXP tag detector (proprietary 0xA040 = 1, threshold 0xA041, 0xA043 = 0 for no hybrid polling; NXP AN11757 for the PN7150) senses a card by antenna detuning with short pulses and removes it. The PN557 accepts these IDs. On Android the TVDD change can be tried without writing /vendor: bind-mount a corrected copy of libnfc-nxp.conf and restart the NFC HAL.",
+        "instance": "F(x)tec Pro1-X (PN557): stock and LineageOS ship NXP_EXT_TVDD_CFG=0x01; nfcd-nxp-i2c-plugin 0.1-5 (TVDD 2) and 0.1-6 (LPCD, ca80774). Cards read on stock 2.1.7 and SailfishOS; tick gone 2026-11-27.",
+        "confidence": "confirmed on the device",
+        "date": "2026-11-27",
+        "source": "memeline session, reports/x-survey-2026-11-27/10-fix-progress.md (private)"
+      }
+    ],
+    "media_playback": [
+      {
+        "title": "Internet radio stutters through QtMultimedia on the native-port v4l fork: take Jolla's playbin3 change",
+        "general": "Native SailfishOS ports that build qt5-qtmultimedia from mlehtima's v4l branch (for the libcamera camerabin) play network streams through QGstreamerPlayerControl, which pauses at every buffering message under 100 % and resumes at 100 % for non-live sources; HTTP/ICY (souphttpsrc) counts as non-live. With a server that sends in bursts (a SHOUTcast v1 server sending about once a second) queue2 keeps crossing that line and the pipeline goes PLAYING/PAUSED hundreds of times a minute: 256 and 320 kbit/s streams stutter all the way through, lower bitrates for the first seconds. Not the network (same rate and gaps on a wired PC), not PulseAudio (no underruns), not the app. Diagnose: GST_DEBUG=GST_STATES:4,GST_BUS:5 on the app shows the state toggles and the queue2 buffering messages; gst-launch-1.0 playbin of the same URL plays clean because it ignores buffering messages; a Jolla phone with stock qtmultimedia plays clean. Fix: Jolla's sailfishos/qtmultimedia 9d789544 ('[adaptive] Use playbin3 and track adaptive stream changes', 2026-05-07), which the v4l branch lacks; it applies to v4l with offsets only. Also note: the hybris template's QT_GSTREAMER_PLAYBIN_FLAGS=0 is ORed into VIDEO|AUDIO and changes nothing here.",
+        "instance": "F(x)tec Pro1-X: port patches/qtmultimedia/0018 (5165e12), qt5-qtmultimedia 5.6.2+v4l...qx1050-19; Sailwave, 256 and 320 kbit/s streams clean, camera and Gallery portrait video fine, 2026-11-30.",
+        "confidence": "confirmed on the device",
+        "date": "2026-11-30",
+        "source": "memeline session, reports/x-survey-2026-11-27/10-fix-progress.md (private)"
+      }
+    ],
+    "waydroid": [
+      {
+        "title": "Waydroid on a native (non-hybris) SailfishOS: install path and the dnsmasq trap",
+        "general": "Waydroid 1.4.3 from Chum with waydroid-gbinder-config-mainline (binder, vndbinder, hwbinder over binderfs; the kernel needs a working Rust or C binder, check with a real mmap, not only a binderfs mount). The dnsmasq package it pulls in enables a system dnsmasq.service that listens on 0.0.0.0:53 from the next boot on; waydroid-net.sh then fails ('failed to create listening socket for 192.168.240.1: Address already in use') and the session never starts. Disable the system service: systemctl disable --now dnsmasq (Waydroid starts its own). 'waydroid init -s VANILLA' downloads LineageOS 20 (about 1.1 GB). The first start takes about 30 s to the LineageOS logo.",
+        "instance": "Pro1-X mainline SFOS 5.2, kernel 7.4.0-0.6.rc5: first session failed only after the reboot that activated dnsmasq; with it disabled Android booted (boot_completed=1, network, Mesa EGL + minigbm). Add-on with the install/check/remove scripts: release pro1x-waydroid-2026-12-12.",
+        "confidence": "confirmed",
+        "date": "2026-12-13",
+        "source": "memeline 2026-12-12/13"
+      },
+      {
+        "title": "Waydroid UI size: the default density is far too small on a high-dpi phone; set ro.sf.lcd_density, and beware of wm density overrides",
+        "general": "Waydroid picks the density itself (180 on a 1080x2160 5.99 inch panel, UI about 2.5 times too small). Persistent fix: ro.sf.lcd_density = <dpi> in the [properties] section of /var/lib/waydroid/waydroid.cfg, then 'waydroid upgrade --offline' (container stopped) writes it into Android's base properties; takes effect at the next Waydroid start. A live test with 'wm density N' inside the container is NOT temporary: Android stores the override across restarts and it wins over the property; remove it with 'wm density reset' (check: no 'Override density' line).",
+        "instance": "Pro1-X: 480 judged right by the owner (420 a bit small); a leftover wm override of 420 first hid the stored 480. set-density.sh in the Waydroid add-on.",
+        "confidence": "confirmed",
+        "date": "2026-12-13",
+        "source": "memeline 2026-12-12/13"
+      },
+      {
+        "title": "Waydroid package traps: data lives under /home, the container freezes with the screen off, installs need the container awake",
+        "general": "The waydroid package ships /var/lib/waydroid as a symlink to ~: deleting /var/lib/waydroid removes only the link, the images and Android data stay (a 'clean' reinstall then silently skips init). Delete ~ itself. Waydroid freezes the LXC container while the display is off (suspend_action = freeze), so lxc-attach commands and 'waydroid app install' run against a frozen Android when the phone is locked: lxc-unfreeze first, or install with the screen on. APKs: 'waydroid app install <file>' as the user with a running session; Firefox's arm64 APK from archive.mozilla.org works. A hardware (slide) keyboard did not reach Android apps on the Pro1-X (touch works): open.",
+        "instance": "Pro1-X 2026-12-12/13: first clean-install test passed falsely because of the /home link; Firefox 162 install hit a frozen container once.",
+        "confidence": "confirmed",
+        "date": "2026-12-13",
+        "source": "memeline 2026-12-12/13"
       }
     ]
   }
